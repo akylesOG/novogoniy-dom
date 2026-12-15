@@ -31,6 +31,13 @@ export interface ChoreDef {
   order?: number;
   /** What the finished result looks like in the hub (read by Hub). Return null = nothing to draw. */
   hubState?: (save: Readonly<Save>, doneToday: boolean) => HubDecoration | null;
+  /** Optional: queue extra textures the hub needs for hubDraw (called in the hub's preload). */
+  hubPreload?: (scene: Phaser.Scene) => void;
+  /**
+   * Optional: draw a custom, dynamic result in the hub (e.g. the decorated tree from save.tree).
+   * Called after hubState decorations. `layout` is the HubLayout from src/scenes/hub/layout.ts.
+   */
+  hubDraw?: (scene: Phaser.Scene, layout: unknown) => void;
 }
 
 /** A thing the Hub draws to show a finished chore (e.g. salad on the table, snowman in the yard). */

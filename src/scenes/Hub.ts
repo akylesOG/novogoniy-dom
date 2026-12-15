@@ -26,6 +26,15 @@ import { drawGround, drawYardProps, yardDepth } from './hub/yard';
  *   - draws each chore's hubState() result; marks chores done today with a gold ✓ star
  *   - calls markSceneReady('hub') at the end of create()
  */
+/**
+ * Hub extensions: every src/scenes/hub/ext/*.ts default-exports { preload?(scene), draw(scene, layout) }.
+ * Used e.g. by the Shop to place bought decor in the hub — no edits to this file needed.
+ */
+export interface HubExtension { preload?: (scene: Phaser.Scene) => void; draw: (scene: Phaser.Scene, layout: HubLayout) => void }
+const hubExtensions: HubExtension[] = Object.values(
+  import.meta.glob<{ default: HubExtension }>('./hub/ext/*.ts', { eager: true }),
+).map((m) => m.default).filter(Boolean);
+
 export default class Hub extends Phaser.Scene {
   private leaving = false;
 
@@ -33,6 +42,8 @@ export default class Hub extends Phaser.Scene {
 
   preload(): void {
     preloadKid(this);
+    for (const c of chores) c.hubPreload?.(this);
+    for (const e of hubExtensions) e.preload?.(this);
     for (const a of hubAssets) {
       if (this.textures.exists(a.key)) continue;
       if (/\.svg(\?|$)/i.test(a.url)) {
@@ -72,6 +83,12 @@ export default class Hub extends Phaser.Scene {
     // ---- results of finished chores
     const visible = chores.filter((c) => !c.debugOnly || debug.debug);
     this.drawHubStates(L, visible);
+    for (const def of visible) {
+      try { def.hubDraw?.(this, L); } catch (e) { console.warn('[hub] hubDraw failed', def.id, e); }
+    }
+    for (const e of hubExtensions) {
+      try { e.draw(this, L); } catch (err) { console.warn('[hub] extension failed', err); }
+    }
 
     // ---- kid
     this.spawnKid(L);
