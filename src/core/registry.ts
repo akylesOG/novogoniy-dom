@@ -1,0 +1,64 @@
+import type { ChoreResult, StarCount } from './stars';
+import type { Strings } from './i18n';
+import type { Save } from './save';
+import type { Rect } from './input';
+
+export type Room = 'kitchen' | 'treeRoom' | 'yard' | 'outside';
+
+/**
+ * Every chore folder `src/chores/<id>/index.ts` default-exports one ChoreDef.
+ * The registry finds them automatically — never edit a shared list.
+ */
+export interface ChoreDef {
+  id: string;
+  /** Hub area the hotspot lives in. */
+  room: Room;
+  /** Hotspot in hub coordinates (game units). The Hub agent may override placement via its own layout map. */
+  hotspot: Rect;
+  /** Emoji/glyph used on placeholder hub buttons until art exists. */
+  icon: string;
+  /** Scene class; its key MUST be `chore:${id}`. */
+  scene: new () => Phaser.Scene;
+  /** Strings, registered under namespace `id`. Must contain at least `title` in both languages. */
+  strings: Strings;
+  /** Stars for a finished run. Never 0: finishing is always rewarded. */
+  stars: (r: ChoreResult) => StarCount;
+  /** 'daily' resets at local midnight; 'never' keeps its result (tree). */
+  resets: 'daily' | 'never';
+  /** Hidden from the hub unless ?debug=1 (examples, tests). */
+  debugOnly?: boolean;
+  /** Sort order in placeholder hub lists. */
+  order?: number;
+  /** What the finished result looks like in the hub (read by Hub). Return null = nothing to draw. */
+  hubState?: (save: Readonly<Save>, doneToday: boolean) => HubDecoration | null;
+}
+
+/** A thing the Hub draws to show a finished chore (e.g. salad on the table, snowman in the yard). */
+export interface HubDecoration {
+  /** Texture key loaded by the chore's `hubAssets` (see below) or a shared one. */
+  texture: string;
+  x: number;
+  y: number;
+  scale?: number;
+  depth?: number;
+}
+
+/** Optional named export from a chore index.ts: textures the Hub must preload to draw hubState. */
+export type HubAssets = { key: string; url: string; width?: number; height?: number }[];
+
+type Mod = { default: ChoreDef; hubAssets?: HubAssets };
+
+const mods = import.meta.glob<Mod>('../chores/*/index.ts', { eager: true });
+
+export const chores: ChoreDef[] = Object.values(mods)
+  .map((m) => m.default)
+  .filter(Boolean)
+  .sort((a, b) => (a.order ?? 100) - (b.order ?? 100) || a.id.localeCompare(b.id));
+
+export const hubAssets: HubAssets = Object.values(mods).flatMap((m) => m.hubAssets ?? []);
+
+export function choreById(id: string): ChoreDef | undefined {
+  return chores.find((c) => c.id === id);
+}
+
+export const choreKey = (id: string) => `chore:${id}`;

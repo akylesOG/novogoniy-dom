@@ -1,0 +1,30 @@
+{
+  "name": "cozy-new-year",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "vite build",
+    "preview": "vite preview --host",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "shots": "node scripts/shots.mjs",
+    "check": "npm run typecheck && npm run test && npm run build"
+  },
+  "type": "module",
+  "dependencies": {
+    "@fontsource/comfortaa": "^5.3.1",
+    "@fontsource/marck-script": "^5.3.1",
+    "@fontsource/nunito": "^5.3.1",
+    "phaser": "^4.3.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.3",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2",
+    "workbox-window": "^7.4.1"
+  },
+  "private": true
+}
