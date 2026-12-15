@@ -20,6 +20,14 @@ import { chromium, webkit, devices } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+/** Wait (max 8s) until no active scene camera is mid fade-in, so shots are not dimmed by slow headless frames. */
+export async function settleFades(page) {
+  await page.waitForFunction(() => {
+    const g = window.__game; if (!g) return true;
+    return g.scene.getScenes(true).every((sc) => { const f = sc.cameras?.main?.fadeEffect; return !f || !(f.isRunning && f.direction === false); });
+  }, null, { timeout: 8000 }).catch(() => {});
+}
+
 export async function startHarness({ engine = 'chromium', safari = false } = {}) {
   const server = await createServer({ server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' });
   await server.listen();
@@ -77,7 +85,7 @@ export async function startHarness({ engine = 'chromium', safari = false } = {})
       async wait(ms) { await page.waitForTimeout(ms); },
       async waitForScene(key, timeout = 15000) { await page.waitForFunction((k) => window.__sceneReady === k, key, { timeout }); },
       async save() { return page.evaluate(() => JSON.parse(localStorage.getItem('cozy-ny.save') || 'null')); },
-      async shot(name) { const f = `${shotDir}/${name}.png`; await page.screenshot({ path: f }); console.log(f); return f; },
+      async shot(name) { const f = `${shotDir}/${name}.png`; await settleFades(page); await page.screenshot({ path: f }); console.log(f); return f; },
       async eval(fn, arg) { return page.evaluate(fn, arg); },
     };
     return g;

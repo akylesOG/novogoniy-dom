@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="94" viewBox="0 0 64 94">
+  <rect x="27" y="76" width="10" height="18" rx="3" fill="#aab2c0"/>
+  <rect x="29" y="78" width="3" height="14" rx="1.5" fill="#fff" opacity=".7"/>
+  <rect x="25" y="82" width="14" height="4" rx="2" fill="#7f8899"/>
+  <path d="M10 10 L20 20 Q32 14 44 20 L54 10 Q58 30 56 50 Q54 76 32 78 Q10 76 8 50 Q6 30 10 10Z" fill="#c9773a"/>
+  <path d="M56 40 Q54 76 32 78 Q48 66 50 40Z" fill="#9a5226"/>
+  <path d="M18 50 Q32 44 46 50 Q46 72 32 74 Q18 72 18 50Z" fill="#f3d9a8"/>
+  <g fill="none" stroke="#c9773a" stroke-width="2"><path d="M24 56 q3 3 6 0 M34 56 q3 3 6 0 M28 64 q3 3 6 0"/></g>
+  <circle cx="22" cy="34" r="10" fill="#fff8ec"/><circle cx="42" cy="34" r="10" fill="#fff8ec"/>
+  <circle cx="23" cy="35" r="5.5" fill="#1d2333"/><circle cx="41" cy="35" r="5.5" fill="#1d2333"/>
+  <circle cx="24.5" cy="33" r="2" fill="#fff"/><circle cx="42.5" cy="33" r="2" fill="#fff"/>
+  <path d="M28 42 L36 42 L32 50Z" fill="#f2c14e"/>
+  <ellipse cx="14" cy="52" rx="3" ry="10" fill="#fff" opacity=".6"/>
+</svg>

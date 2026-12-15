@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="128" viewBox="0 0 100 128">
+  <rect x="40" y="92" width="20" height="36" rx="6" fill="#c9ced8"/>
+  <rect x="40" y="92" width="7" height="36" rx="3" fill="#fff" opacity=".6"/>
+  <rect x="37" y="96" width="26" height="6" rx="3" fill="#f2c14e"/>
+  <path d="M50.0 5.0 L61.8 35.8 L94.7 37.5 L69.0 58.2 L77.6 90.0 L50.0 72.0 L22.4 90.0 L31.0 58.2 L5.3 37.5 L38.2 35.8Z" fill="#f2c14e" stroke="#f2c14e" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M50.0 16.0 L58.8 39.9 L84.2 40.9 L64.3 56.6 L71.2 81.1 L50.0 67.0 L28.8 81.1 L35.7 56.6 L15.8 40.9 L41.2 39.9Z" fill="#d8434e"/>
+  <path d="M50 52 L50 16 L59 40 L86 37 L50 52 L71 82 L50 66Z" fill="#a52a3c" opacity=".55"/>
+  <path d="M50.0 30.0 L55.3 44.7 L70.9 45.2 L58.6 54.8 L62.9 69.8 L50.0 61.0 L37.1 69.8 L41.4 54.8 L29.1 45.2 L44.7 44.7Z" fill="#ff8a94" opacity=".5"/>
+  <ellipse cx="38" cy="40" rx="5" ry="10" fill="#fff" opacity=".85" transform="rotate(-35 38 40)"/>
+  <circle cx="50" cy="52" r="4" fill="#fff" opacity=".8"/>
+</svg>

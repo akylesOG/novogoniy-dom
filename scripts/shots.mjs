@@ -14,6 +14,7 @@ import { createServer } from 'vite';
 import { chromium, webkit, devices } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { settleFades } from './lib/harness.mjs';
 
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((acc, a, i, arr) => {
@@ -57,6 +58,7 @@ try {
           await page.waitForFunction((k) => window.__sceneReady === k, scene, { timeout: 20000 });
           await page.waitForTimeout(wait);
           const file = `${out}/${scene.replace(/:/g, '-')}_${time.replace(':', '')}_${lang}.png`;
+          await settleFades(page);
           await page.screenshot({ path: file });
           files.push(file);
           if (errors.length) { failed++; console.error(`✗ ${scene} ${time} ${lang} page errors:\n  ` + errors.join('\n  ')); }
