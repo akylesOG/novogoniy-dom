@@ -1,6 +1,6 @@
 import { ChoreScene } from '../../core/ChoreScene';
 import { FOCAL, W, H } from '../../core/style';
-import { addBackdrop } from '../../world';
+import { addKitchen } from '../_shared/kitchen';
 import tangerineUrl from './assets/tangerine.svg?url';
 
 /** Minimal reference chore: tap 5 tangerines → they hop into a bowl → complete. */
@@ -12,7 +12,7 @@ export default class ExampleScene extends ChoreScene {
   }
 
   protected build(): void {
-    addBackdrop(this, { kind: 'plain', snow: false });
+    addKitchen(this);
     const bowl = this.add.ellipse(W / 2, H * 0.72, 320, 120, FOCAL.cream).setStrokeStyle(8, FOCAL.ornamentRed);
     this.setHint(this.tt('hintTap'));
     let left = 5;
