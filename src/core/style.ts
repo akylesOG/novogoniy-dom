@@ -51,11 +51,11 @@ export interface PhasePalette {
 export const PALETTES: Record<DayPhase, PhasePalette> = {
   day: {
     skyTop: 0x8fb8de, skyBottom: 0xe6eef6,
-    layers: [0xd5e3ef, 0xb7cde0, 0x93b2cc, 0x6f92b0, 0x4d6f8e],
+    layers: [0xd5e3ef, 0xb7cde0, 0x9fbad2, 0x86a6c2, 0x6788a6],
     snowTint: 0xffffff, windowGlow: 0.25, aurora: 0, stars: 0, uiPill: 0x2a3654,
   },
   dawn: {
-    skyTop: 0x6d7fb8, skyBottom: 0xf3c6a8,
+    skyTop: 0x7a86c0, skyBottom: 0xf6cdbd,
     layers: [0xe2c4c4, 0xbfa8be, 0x9a8db0, 0x6f6f98, 0x4a4e78],
     snowTint: 0xfbeaf0, windowGlow: 0.6, aurora: 0, stars: 0.15, uiPill: 0x2a3060,
   },

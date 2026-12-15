@@ -1,33 +1,31 @@
 /**
  * AUDIO CONTENT (owned by the Audio agent). Imported once by main.ts.
  * Registers SFX recipes, instruments and music tracks into the core engine.
+ * Everything is synthesized at runtime with WebAudio — no audio files.
  *
- * Required SFX names (chores rely on these; add more freely):
+ * Required SFX names (chores rely on these):
  *   tap, success, star, pop, crunch, scrape, clink, chop, grate, squish, pour, peel, sizzle,
  *   bell, whoosh, sparkle, chime, firework, splat, thud, paper, fire, gulp, wrong (soft, never harsh)
- * Required tracks: 'hub' (calm music box), 'finale' (festive)
+ * Extra SFX: snowstep, drop, lid, can-open, stir, switch, tick, crackle, ding, magic
+ * Tracks: 'hub' (calm music box, «В лесу родилась ёлочка»), 'finale' (festive, Jingle Bells),
+ *         'kitchen' (light, original), 'night' (very sparse, original)
+ * Instruments: musicbox, celesta, softbass, pad, sleigh
  *
- * Placeholder implementations below are intentionally minimal.
+ * Usage: audio.play('crunch', { pitch: 1.1, volume: 0.8 }); audio.playMusic('hub');
+ * opts.pitch multiplies all frequencies; each call adds ±1–5 % natural random variation.
  */
-import { audio, type SfxFn } from '../core/audio';
+import { audio } from '../core/audio';
+import { installAudioDebug } from './debug';
+import { instruments } from './instruments';
+import { tracks } from './music';
+import { recipes, run } from './sfx';
 
-const blip = (f0: number, f1: number, dur: number, type: OscillatorType = 'sine', vol = 0.25): SfxFn =>
-  (ctx, out, { volume, pitch }) => {
-    const t = ctx.currentTime;
-    const o = ctx.createOscillator();
-    const g = ctx.createGain();
-    o.type = type;
-    o.frequency.setValueAtTime(f0 * pitch, t);
-    o.frequency.exponentialRampToValueAtTime(f1 * pitch, t + dur);
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vol * volume, t + 0.01);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(out);
-    o.start(t);
-    o.stop(t + dur + 0.05);
-  };
+for (const name of Object.keys(recipes)) {
+  audio.registerSfx(name, (ctx, out, { volume, pitch }) => run(name, ctx, out, volume, pitch));
+}
+for (const [name, fn] of Object.entries(instruments)) audio.registerInstrument(name, fn);
+for (const t of tracks) audio.registerTrack(t);
 
-audio.registerSfx('tap', blip(700, 900, 0.07, 'sine', 0.15));
-audio.registerSfx('success', blip(523, 1046, 0.4, 'triangle', 0.25));
-audio.registerSfx('star', blip(880, 1320, 0.25, 'sine', 0.25));
-audio.registerSfx('wrong', blip(330, 280, 0.2, 'sine', 0.15));
+installAudioDebug();
+
+export { REQUIRED_SFX } from './sfx';

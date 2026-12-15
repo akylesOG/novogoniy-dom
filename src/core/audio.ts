@@ -45,10 +45,15 @@ class AudioEngine {
   private tracks = new Map<string, MusicTrack>();
   private musicOn = true;
   private sfxOn = true;
-  private current: { track: MusicTrack; nextLoopAt: number } | null = null;
+  private current: { track: MusicTrack; loopAt: number; idx: number; outs: GainNode[] } | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private unlocked = false;
   private wired = false;
+  /** single-flight guard: visibilitychange + pageshow + focus + tap often fire together */
+  private resuming: Promise<void> | null = null;
+  /** true until the current context has actually reached 'running' once */
+  private fresh = true;
+  private flat = new WeakMap<MusicTrack, { ev: { v: number; at: number; midi: number; len: number; vel: number }[]; beats: number }>();
 
   // ---------- registration (from src/audio/*) ----------
   registerSfx(name: string, fn: SfxFn) { this.sfx.set(name, fn); }
@@ -63,21 +68,23 @@ class AudioEngine {
   wire() {
     if (this.wired || typeof window === 'undefined') return;
     this.wired = true;
-    const kick = () => void this.unlock();
-    window.addEventListener('pointerdown', kick, { capture: true });
-    window.addEventListener('touchend', kick, { capture: true });
+    // touchend / click are what WebKit counts as user activation; pointerdown is a cheap early try.
+    const kick = () => void this.unlock(true);
+    for (const ev of ['pointerdown', 'touchend', 'click']) window.addEventListener(ev, kick, { capture: true });
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') void this.resume();
+      if (document.visibilityState === 'visible') void this.resume(false, true);
       else void this.ctx?.suspend().catch(() => {});
     });
-    window.addEventListener('pageshow', () => void this.resume());
-    window.addEventListener('focus', () => void this.resume());
+    window.addEventListener('pageshow', () => void this.resume(false, true));
+    window.addEventListener('focus', () => void this.resume(false, true));
   }
 
   private build() {
     const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     const ctx = new Ctx({ latencyHint: 'interactive' });
     this.ctx = ctx;
+    this.fresh = true;
+    ctx.onstatechange = () => { if (ctx.state === 'running') this.fresh = false; };
     this.master = ctx.createGain();
     this.master.gain.value = 0.9;
     // gentle compressor so stacked sounds never clip
@@ -100,38 +107,71 @@ class AudioEngine {
   }
 
   /** Must run inside a user gesture the first time. Safe to call repeatedly. */
-  async unlock(): Promise<void> {
+  async unlock(gesture = true): Promise<void> {
     if (typeof window === 'undefined') return;
     if (!this.ctx) this.build();
-    await this.resume();
-    this.unlocked = true;
-  }
-
-  /** Bring audio back after backgrounding. Rebuilds a dead context (iOS 26 PWA bug). */
-  async resume(): Promise<void> {
-    if (!this.ctx) return;
-    const state = this.ctx.state as string;
-    if (state === 'running') return;
-    try {
-      if (state === 'closed' || state === 'interrupted') throw new Error(state);
-      await Promise.race([
-        this.ctx.resume(),
-        new Promise((_, rej) => setTimeout(() => rej(new Error('resume timeout')), 600)),
-      ]);
-      if ((this.ctx.state as string) !== 'running') throw new Error('still ' + this.ctx.state);
-    } catch {
-      this.rebuild();
+    await this.resume(gesture);
+    if (this.ctx?.state === 'running') {
+      this.unlocked = true;
+      // music requested before the context existed (or before it ran) starts now
+      if (this.current && !this.timer) this.startTimer();
     }
   }
 
-  private rebuild() {
+  /** Bring audio back after backgrounding. Rebuilds a dead context (iOS 26 PWA bug). */
+  async resume(gesture = false, fromBackground = false): Promise<void> {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (gesture) {
+      // Inside a gesture everything must happen synchronously (before any await) to count as
+      // user activation: a dead context is replaced right now, a suspended one resumed right now.
+      const st = ctx.state as string;
+      if (st === 'closed' || st === 'interrupted') { this.rebuild(true); return; }
+      if (st === 'suspended') void ctx.resume().catch(() => {});
+    }
+    if (this.resuming) return this.resuming;
+    this.resuming = this.doResume(ctx, gesture, fromBackground).finally(() => { this.resuming = null; });
+    return this.resuming;
+  }
+
+  private async doResume(ctx: AudioContext, gesture: boolean, fromBackground: boolean): Promise<void> {
+    const state = ctx.state as string;
+    if (state === 'running') {
+      // iOS PWA "zombie" context: reports running after reopening but the clock is frozen → rebuild.
+      if (fromBackground && !(await this.clockAdvances(ctx))) this.rebuild(gesture);
+      return;
+    }
+    try {
+      if (state === 'closed' || state === 'interrupted') throw new Error(state);
+      await Promise.race([
+        ctx.resume(),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('resume timeout')), 600)),
+      ]);
+      if ((ctx.state as string) !== 'running') throw new Error('still ' + ctx.state);
+      if (fromBackground && !(await this.clockAdvances(ctx))) throw new Error('frozen clock');
+    } catch {
+      // A brand-new context that never ran just needs a gesture — rebuilding it again outside a
+      // gesture would only churn contexts (iOS caps how many can exist). Wait for the next tap.
+      if (!gesture && this.fresh && (ctx.state as string) === 'suspended') return;
+      this.rebuild(gesture);
+    }
+  }
+
+  private clockAdvances(ctx: AudioContext): Promise<boolean> {
+    const t0 = ctx.currentTime;
+    return new Promise((res) => setTimeout(() => res(ctx.currentTime > t0), 250));
+  }
+
+  private rebuild(gesture: boolean) {
     const playing = this.current?.track.id;
     this.stopMusic();
-    try { void this.ctx?.close(); } catch { /* ignore */ }
+    const old = this.ctx;
+    if (old) { old.onstatechange = null; void old.close().catch(() => {}); }
     this.ctx = null;
     this.build();
-    void this.ctx!.resume().catch(() => {});
-    if (playing) this.playMusic(playing);
+    const ctx = this.ctx!;
+    if (gesture) void ctx.resume().catch(() => {});
+    if (playing) this.playMusic(playing); // starts producing sound as soon as the ctx runs
   }
 
   get isUnlocked() { return this.unlocked; }
@@ -173,14 +213,15 @@ class AudioEngine {
   playMusic(id: string) {
     const track = this.tracks.get(id);
     if (!track) return;
-    if (this.current?.track.id === id) return;
+    if (this.current?.track.id === id && this.timer) return;
     this.stopMusic();
-    if (!this.ctx) {
-      // remember intent; start after unlock
-      this.current = { track, nextLoopAt: 0 };
-      return;
-    }
-    this.current = { track, nextLoopAt: this.ctx.currentTime + 0.1 };
+    // loopAt 0 = start as soon as the context is running (remembered across unlock)
+    this.current = { track, loopAt: 0, idx: 0, outs: [] };
+    if (this.ctx) this.startTimer();
+  }
+
+  private startTimer() {
+    if (this.timer) clearInterval(this.timer);
     this.timer = setInterval(() => this.schedule(), 200);
     this.schedule();
   }
@@ -191,30 +232,62 @@ class AudioEngine {
     this.current = null;
   }
 
-  /** Lookahead scheduler: queues the next loop of the track ~1.5 s before it is due. */
+  /** Track flattened to time-sorted note events (built once per track). */
+  private flatten(track: MusicTrack) {
+    let f = this.flat.get(track);
+    if (!f) {
+      const ev: { v: number; at: number; midi: number; len: number; vel: number }[] = [];
+      let beats = 0;
+      track.voices.forEach((voice, v) => {
+        let at = 0;
+        for (const [midi, len, vel] of voice.notes) {
+          if (midi !== null) ev.push({ v, at, midi, len, vel: vel ?? 0.8 });
+          at += len;
+        }
+        beats = Math.max(beats, at);
+      });
+      ev.sort((a, b) => a.at - b.at);
+      f = { ev, beats };
+      this.flat.set(track, f);
+    }
+    return f;
+  }
+
+  /**
+   * Lookahead scheduler: every 200 ms queues only the notes due in the next ~1 s, so a long track
+   * never creates hundreds of nodes in one frame (iPhone hitch) and a stop/rebuild drops little.
+   */
   private schedule() {
     const ctx = this.ctx;
     const cur = this.current;
     if (!ctx || !cur || ctx.state !== 'running') return;
-    if (cur.nextLoopAt === 0) cur.nextLoopAt = ctx.currentTime + 0.1;
-    if (cur.nextLoopAt - ctx.currentTime > 1.5) return;
+    if (cur.loopAt === 0) cur.loopAt = ctx.currentTime + 0.1;
+    const { ev, beats } = this.flatten(cur.track);
     const beat = 60 / cur.track.bpm;
-    let loopBeats = 0;
-    for (const v of cur.track.voices) {
-      const inst = this.instruments.get(v.instrument);
-      let t = cur.nextLoopAt;
-      let beats = 0;
-      const voiceOut = ctx.createGain();
-      voiceOut.gain.value = v.volume ?? 1;
-      voiceOut.connect(this.musicBus);
-      for (const [midi, len, vel] of v.notes) {
-        if (midi !== null && inst) inst(ctx, voiceOut, midiToFreq(midi), t, len * beat, vel ?? 0.8);
-        t += len * beat;
-        beats += len;
+    const horizon = ctx.currentTime + 1;
+    for (let guard = 0; guard < 4096; guard++) {
+      if (cur.idx >= ev.length) {
+        cur.loopAt += (beats + (cur.track.gapBeats ?? 4)) * beat;
+        cur.idx = 0;
+        cur.outs = [];
+        if (cur.loopAt > horizon || ev.length === 0) return;
       }
-      loopBeats = Math.max(loopBeats, beats);
+      if (cur.outs.length === 0) {
+        cur.outs = cur.track.voices.map((v) => {
+          const g = ctx.createGain();
+          g.gain.value = v.volume ?? 1;
+          g.connect(this.musicBus);
+          return g;
+        });
+      }
+      const e = ev[cur.idx];
+      const at = cur.loopAt + e.at * beat;
+      if (at > horizon) return;
+      cur.idx++;
+      if (at < ctx.currentTime - 0.05) continue; // timer was throttled: skip, don't burst
+      const inst = this.instruments.get(cur.track.voices[e.v].instrument);
+      inst?.(ctx, cur.outs[e.v], midiToFreq(e.midi), at, e.len * beat, e.vel);
     }
-    cur.nextLoopAt += (loopBeats + (cur.track.gapBeats ?? 4)) * beat;
   }
 }
 

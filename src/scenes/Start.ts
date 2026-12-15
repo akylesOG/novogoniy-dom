@@ -3,8 +3,8 @@ import { audio } from '../core/audio';
 import { markSceneReady } from '../core/debug';
 import { t } from '../core/i18n';
 import { store } from '../core/save';
-import { FOCAL, W, H } from '../core/style';
-import { label, title } from '../core/ui';
+import { W, H } from '../core/style';
+import { label, pill, title } from '../core/ui';
 import { createKidPicker, preloadKid } from '../kid';
 import { addBackdrop } from '../world';
 
@@ -18,8 +18,8 @@ export default class Start extends Phaser.Scene {
     addBackdrop(this, { kind: 'outdoor', snow: true, horizon: 0.4 });
     const tl = title(this, W / 2, H * 0.24, t('app.title'), 96).setAlpha(0);
     this.tweens.add({ targets: tl, alpha: 1, y: H * 0.22, duration: 900, ease: 'Sine.easeOut' });
-    const hint = label(this, W / 2, H * 0.62, t('start.tap'), 36, FOCAL.snow).setAlpha(0.9);
-    this.tweens.add({ targets: hint, alpha: 0.35, yoyo: true, repeat: -1, duration: 1100, ease: 'Sine.easeInOut' });
+    const hint = pill(this, W / 2, H * 0.45, t('start.tap'), undefined, { fontSize: 34, height: 84, alpha: 0.5 });
+    this.tweens.add({ targets: hint, alpha: 0.55, yoyo: true, repeat: -1, duration: 1100, ease: 'Sine.easeInOut' });
 
     this.input.once('pointerup', () => {
       void audio.unlock().then(() => audio.playMusic('hub'));
