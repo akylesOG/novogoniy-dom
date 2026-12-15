@@ -1,0 +1,104 @@
+// Scripted play-through of the SNOWBALL chore. Run: node scripts/e2e/snowball.mjs [--lang en] [--time 22:00]
+// Reads live target positions from window.__snowball.info(), aims slingshot pull-backs at them via
+// window.__snowball.pullFor(x, y), plays the full 20-ball round, then Continue → hub.
+import { startHarness } from '../lib/harness.mjs';
+import assert from 'node:assert/strict';
+
+const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
+const lang = arg('lang', 'ru');
+const time = arg('time', '12:00');
+const tag = arg('tag', '');
+
+const h = await startHarness();
+try {
+  const g = await h.open('chore:snowball', { time, lang });
+  const info = () => g.eval(() => window.__snowball.info());
+  /** Poll the scene state (headless renders slowly, so never rely on fixed sleeps). */
+  const until = async (pred, what, timeout = 30000) => {
+    const t0 = Date.now();
+    for (;;) {
+      const s = await info();
+      if (pred(s)) return s;
+      if (Date.now() - t0 > timeout) throw new Error(`timeout waiting for ${what}: ${JSON.stringify(s)}`);
+      await g.wait(100);
+    }
+  };
+  const toPx = (x, y) => g.eval(([gx, gy]) => {
+    const c = window.__game.canvas.getBoundingClientRect(); const k = c.width / window.__game.scale.width;
+    return [c.left + gx * k, c.top + gy * k];
+  }, [x, y]);
+  const shot = (name) => g.shot(`snowball${tag}-${name}`);
+
+  let s = await info();
+  console.log('H =', s.H, 'phase =', s.phase, 'targets at start:', s.targets.map((t) => t.id).join(','));
+  await shot('0-start');
+
+  // 1. SCOOP — tap the pile to pack the first ball
+  await g.tap(s.pile.x, s.pile.y);
+  s = await until((s) => s.packed, 'packed');
+  await g.wait(250);
+  await shot('1-packed');
+
+  // pick something to aim at: persistent targets (cans, icicles) are safest in slow headless,
+  // pop-ups (kids/crows/snowman) only when they will stay up long enough
+  const pick = (s, n) => {
+    const ts = s.targets;
+    const popper = ts.find((t) => ['kid', 'crow', 'snowman'].includes(t.kind) && (t.timeLeft < 0 || t.timeLeft > 1800));
+    if (popper && n % 2 === 0) return popper;
+    return ts.find((t) => t.kind === 'can') ?? ts.find((t) => t.kind === 'icicle') ?? popper ?? null;
+  };
+
+  // 2. THROW the whole round
+  let n = 0;
+  const kinds = {};
+  while ((s = await info()).throws < 20) {
+    const t = pick(s, n);
+    // a couple of deliberate misses onto the snow so splats are covered too
+    const [ax, ay] = t && n !== 3 && n !== 11 ? [t.x, t.y] : [260 + (n * 97) % 200, s.hand.y - 70];
+    const path = await g.eval(([x, y]) => window.__snowball.pullFor(x, y), [ax, ay]);
+    const before = s.throws;
+    if (n === 1) {
+      // hold the pull to photograph the dotted arc preview
+      const [fx, fy] = await toPx(...path.from), [tx, ty] = await toPx(...path.to);
+      await g.page.mouse.move(fx, fy); await g.page.mouse.down();
+      for (let k = 1; k <= 10; k++) { await g.page.mouse.move(fx + (tx - fx) * k / 10, fy + (ty - fy) * k / 10); await g.wait(16); }
+      await g.wait(200);
+      await shot('2-aim');
+      await g.page.mouse.up();
+    } else {
+      await g.drag([path.from, [(path.from[0] + path.to[0]) / 2, (path.from[1] + path.to[1]) / 2], path.to], 16, 4);
+    }
+    s = await until((s) => s.throws > before, `throw ${n}`, 20000);
+    if (n === 2) { await g.wait(150); await shot('3-flight'); }
+    const hitsBefore = s.hits;
+    s = await until((s) => s.flying === 0, `landing ${n}`, 60000);
+    if (s.hits > hitsBefore && t) kinds[t.kind] = (kinds[t.kind] ?? 0) + 1;
+    if (n === 4 || n === 9) { await g.wait(120); await shot(`4-landed-${n}`); }
+    if (process.env.DBG) console.log(n, t?.id ?? 'miss', '→ hits', s.hits);
+    n++;
+    if (s.throws < 20 && !s.packed) { /* the next press packs a new ball automatically */ }
+  }
+  console.log('hits by kind:', JSON.stringify(kinds));
+
+  // 3. END — cheer, tally, result card
+  s = await until((s) => s.state === 'done', 'round end', 120000);
+  console.log(`round: ${s.hits}/${s.throws} hits`);
+  // wait for the result card's Continue button (stars animate in on the slow headless clock)
+  await g.page.waitForFunction(() => window.__game.scene.getScene('chore:snowball').children.list.some((o) => o.depth === 3001 && o.alpha > 0.99), null, { timeout: 60000 });
+  await g.wait(9000);
+  await shot('5-result');
+
+  const H = s.H;
+  await g.tap(360, H / 2 + 190);
+  await g.waitForScene('hub', 90000);
+  const save = await g.save();
+  assert.equal(save.chores.snowball.timesDone, 1, 'timesDone');
+  assert.ok(save.chores.snowball.bestStars >= 1, 'stars ≥ 1');
+  assert.ok(save.stars >= 1, 'balance ≥ 1');
+  assert.ok(save.chores.snowball.state?.hits >= 3, `some hits (got ${save.chores.snowball.state?.hits})`);
+  await g.wait(6000);
+  await shot('6-hub');
+  console.log('✓ snowball: completed, hits =', save.chores.snowball.state.hits, 'stars =', save.chores.snowball.bestStars);
+} finally {
+  await h.close();
+}
