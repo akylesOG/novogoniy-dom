@@ -60,3 +60,8 @@ on windows, mandarins, champagne, felt boots (валенки), ushanka, Ded Moro
 - No copyrighted characters, logos, film/cartoon references, or melodies (only public-domain tunes).
 - No text baked into images. No photos. No gradients inside small props (keep flat + 1 highlight + 1 shadow).
 - No fail states, no lives, no timers that punish.
+
+## 9. Performance
+- Static art drawn with Graphics (hundreds of shapes) is expensive every frame. Draw it once and bake it into a
+  texture (`graphics.generateTexture(key, w, h)` then `add.image`) — see `src/scenes/hub/paint.ts`.
+- Keep live Graphics for things that actually change (progress fills, drawn paths).
