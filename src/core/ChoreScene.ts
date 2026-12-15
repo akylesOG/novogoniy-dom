@@ -115,6 +115,7 @@ export abstract class ChoreScene extends Phaser.Scene {
   }
 
   protected exitToHub(): void {
+    this.cameras.main.resetFX(); // a still-running fade-in would swallow the fade-out
     this.cameras.main.fadeOut(300, 27, 36, 64);
     this.cameras.main.once('camerafadeoutcomplete', () => this.scene.start('hub'));
   }
