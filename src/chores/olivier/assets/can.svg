@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="170" height="210" viewBox="0 0 170 210">
+  <rect x="8" y="18" width="154" height="176" rx="18" fill="#aeb8c4"/>
+  <ellipse cx="85" cy="194" rx="77" ry="14" fill="#8f9aa8"/>
+  <rect x="8" y="44" width="154" height="124" fill="#3f8a4a"/>
+  <rect x="8" y="44" width="154" height="10" fill="#f2c14e"/>
+  <rect x="8" y="158" width="154" height="10" fill="#f2c14e"/>
+  <ellipse cx="85" cy="106" rx="46" ry="36" fill="#fff8ec"/>
+  <g fill="#6fb43f"><circle cx="66" cy="110" r="13"/><circle cx="90" cy="100" r="13"/><circle cx="106" cy="116" r="12"/><circle cx="82" cy="122" r="11"/></g>
+  <g fill="#b6e07a"><circle cx="62" cy="105" r="4"/><circle cx="86" cy="95" r="4"/><circle cx="102" cy="111" r="4"/></g>
+  <path d="M74 80 q10 -12 22 -6" stroke="#2f6b4f" stroke-width="5" fill="none" stroke-linecap="round"/>
+  <rect x="18" y="56" width="14" height="100" rx="7" fill="#5fae66" opacity="0.8"/>
+  <rect x="136" y="44" width="26" height="124" fill="#2f6b38" opacity="0.6"/>
+  <rect x="20" y="26" width="10" height="160" rx="5" fill="#e3e9ef" opacity="0.7"/>
+  <ellipse cx="85" cy="18" rx="77" ry="16" fill="#c9d1db"/>
+  <ellipse cx="85" cy="18" rx="66" ry="11" fill="#8f9aa8"/>
+</svg>

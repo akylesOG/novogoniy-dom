@@ -37,7 +37,11 @@ export async function startHarness({ engine = 'chromium', safari = false } = {})
     page.on('pageerror', (e) => errors.push(String(e)));
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
     allErrors.push(errors);
-    const q = new URLSearchParams({ scene, reset: '1', mute: '1', ...params });
+    // Block Vite's HMR websocket (mocked, never connects) so files edited by other agents
+    // don't live-reload this page mid-test. Pass { hmr: '1' } in params to keep it.
+    const { hmr, ...rest } = params;
+    if (hmr !== '1') await page.routeWebSocket(/.*/, () => {});
+    const q = new URLSearchParams({ scene, reset: '1', mute: '1', ...rest });
     await page.goto(`${base}?${q}`);
     await page.waitForFunction((k) => window.__sceneReady === k, scene, { timeout: 20000 });
     await page.waitForTimeout(500);
