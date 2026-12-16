@@ -7,7 +7,7 @@ import { uiRows } from '../core/layout';
 import { chores, choreKey, hubAssets, type ChoreDef } from '../core/registry';
 import { store } from '../core/save';
 import { H } from '../core/style';
-import { pill } from '../core/ui';
+import { fadeIn, fadeTo, pill } from '../core/ui';
 import { createKid, preloadKid } from '../kid';
 import { addBackdrop } from '../world';
 import { bullfinch, chimneySmoke, clockPendulum, flicker, stoveCat, streetLampLight } from './hub/ambient';
@@ -58,7 +58,7 @@ export default class Hub extends Phaser.Scene {
     this.leaving = false;
     const ph = clockPhase();
     const L = hubLayout(H);
-    this.cameras.main.fadeIn(350, 27, 36, 64);
+    fadeIn(this);
 
     // landscape top sits a little above the yard so the silhouettes peek out behind the house
     addBackdrop(this, { kind: 'outdoor', snow: true, horizon: Phaser.Math.Clamp(1 - (L.groundY - 170) / H, 0.4, 0.62) });
@@ -145,7 +145,9 @@ export default class Hub extends Phaser.Scene {
       this.time.delayedCall(dur + 300, () => {
         if (!kid.active) return;
         // glance at the house or the gate now and then
-        if (Math.random() < 0.5) kid.lookAt(Math.random() < 0.5 ? 0 : 720);
+        const r = Math.random();
+        if (r < 0.45) kid.lookAt(Math.random() < 0.5 ? 0 : 720);
+        else if (r < 0.6) kid.wave(); // now and then a little wave to the player
       });
       this.time.delayedCall(dur + Phaser.Math.Between(3500, 7000), stroll);
     };
@@ -170,12 +172,6 @@ export default class Hub extends Phaser.Scene {
   private go(key: string): void {
     if (this.leaving) return;
     this.leaving = true;
-    const cam = this.cameras.main;
-    let started = false;
-    const start = () => { if (!started) { started = true; this.scene.start(key); } };
-    cam.resetFX(); // a still-running fade-in would swallow the fade-out
-    cam.fadeOut(300, 27, 36, 64);
-    cam.once('camerafadeoutcomplete', start);
-    this.time.delayedCall(900, start); // safety net on very slow frames
+    fadeTo(this, key);
   }
 }

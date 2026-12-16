@@ -320,7 +320,7 @@ export const DECOR: DecorDef[] = [
   { id: 'decor.flags', price: 10, nameRu: 'Гирлянда-флажки', nameEn: 'Paper flag garland', svg: flagsSvg() },
   { id: 'decor.wreath', price: 15, nameRu: 'Венок на дверь', nameEn: 'Door wreath', svg: wreathSvg() },
   { id: 'decor.lantern', price: 15, nameRu: 'Фонарик у калитки', nameEn: 'Gate lantern', svg: lanternSvg() },
-  { id: 'decor.feeder', price: 20, nameRu: 'Кормушка с синичками', nameEn: 'Bird feeder with tits', svg: feederSvg(true) },
+  { id: 'decor.feeder', price: 20, nameRu: 'Кормушка с синичками', nameEn: 'Bird feeder with chickadees', svg: feederSvg(true) },
   { id: 'decor.atticStar', price: 20, nameRu: 'Звезда в окошке', nameEn: 'Star in the attic window', svg: atticStarSvg() },
   { id: 'decor.sled', price: 25, nameRu: 'Санки с подарками', nameEn: 'Sled with presents', svg: sledSvg() },
   { id: 'decor.icicles', price: 25, nameRu: 'Гирлянда-сосульки', nameEn: 'Icicle lights', svg: icicleLightsSvg() },

@@ -45,7 +45,8 @@ class AudioEngine {
   private tracks = new Map<string, MusicTrack>();
   private musicOn = true;
   private sfxOn = true;
-  private current: { track: MusicTrack; loopAt: number; idx: number; outs: GainNode[] } | null = null;
+  /** bus = per-playback gain (fades out on stop, so switching tracks crossfades instead of cutting). */
+  private current: { track: MusicTrack; loopAt: number; idx: number; outs: GainNode[]; bus: GainNode | null } | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private unlocked = false;
   private wired = false;
@@ -178,6 +179,23 @@ class AudioEngine {
   get state(): string { return this.ctx?.state ?? 'none'; }
 
   // ---------- settings ----------
+  /** True where the Audio Session API exists (Safari / iOS 17+). The Settings toggle should hide itself otherwise. */
+  get supportsAudioSession(): boolean {
+    return typeof navigator !== 'undefined' && 'audioSession' in navigator;
+  }
+  /**
+   * OPT-IN ONLY (never enable by default): 'playback' makes iOS play our sound even when the
+   * ring/silent switch is on silent, and is less likely to be cut when the PWA is backgrounded
+   * briefly. Off = 'auto' (the system default, respects the silent switch).
+   * Wire to a Settings toggle (strings: settings.ignoreMute / settings.ignoreMuteHint) and call once
+   * on boot with the saved value.
+   */
+  setIgnoreMuteSwitch(on: boolean) {
+    if (!this.supportsAudioSession) return;
+    try {
+      (navigator as unknown as { audioSession: { type: string } }).audioSession.type = on ? 'playback' : 'auto';
+    } catch { /* older WebKit: read-only / unsupported */ }
+  }
   setMusic(on: boolean) {
     this.musicOn = on;
     if (this.ctx) this.musicBus.gain.setTargetAtTime(on ? 0.55 : 0, this.ctx.currentTime, 0.1);
@@ -216,7 +234,7 @@ class AudioEngine {
     if (this.current?.track.id === id && this.timer) return;
     this.stopMusic();
     // loopAt 0 = start as soon as the context is running (remembered across unlock)
-    this.current = { track, loopAt: 0, idx: 0, outs: [] };
+    this.current = { track, loopAt: 0, idx: 0, outs: [], bus: null };
     if (this.ctx) this.startTimer();
   }
 
@@ -229,6 +247,18 @@ class AudioEngine {
   stopMusic() {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    // Notes up to ~1 s ahead are already queued: fade them out softly instead of letting them
+    // overlap the next track (or cutting them with a click).
+    const bus = this.current?.bus;
+    const ctx = this.ctx;
+    if (bus && ctx && ctx.state !== 'closed') {
+      try {
+        bus.gain.cancelScheduledValues(ctx.currentTime);
+        bus.gain.setValueAtTime(bus.gain.value, ctx.currentTime);
+        bus.gain.setTargetAtTime(0, ctx.currentTime, 0.15);
+      } catch { /* context going away */ }
+      setTimeout(() => { try { bus.disconnect(); } catch { /* already gone */ } }, 1600);
+    }
     this.current = null;
   }
 
@@ -272,11 +302,16 @@ class AudioEngine {
         cur.outs = [];
         if (cur.loopAt > horizon || ev.length === 0) return;
       }
+      if (!cur.bus) {
+        cur.bus = ctx.createGain();
+        cur.bus.connect(this.musicBus);
+      }
       if (cur.outs.length === 0) {
+        const bus = cur.bus;
         cur.outs = cur.track.voices.map((v) => {
           const g = ctx.createGain();
           g.gain.value = v.volume ?? 1;
-          g.connect(this.musicBus);
+          g.connect(bus);
           return g;
         });
       }

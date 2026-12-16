@@ -284,6 +284,7 @@ export function createKid(scene: Phaser.Scene, x: number, y: number, opts: KidOp
     if (gesture) { gesture.stop(); gesture = null; }
     busy = true;
     setMouth(true);
+    audio.play('cheer', { volume: 0.7 }); // throttled in src/audio/index.ts
     scene.tweens.killTweensOf([AL.arm, AR.arm]);
     scene.tweens.add({ targets: AL.arm, angle: 155, duration: 220, ease: 'Back.easeOut' });
     scene.tweens.add({ targets: AR.arm, angle: -155, duration: 220, ease: 'Back.easeOut' });

@@ -185,8 +185,13 @@ const PLACERS: Record<string, (c: Ctx) => void> = {
   },
 
   'decor.lantern': (c) => {
-    const px = c.L.gateX - 52, top = c.L.fenceY - 86;
-    const depth = yardDepth(c.L, c.L.fenceY) + 1;
+    // normally on the left gate post; on short screens the snow fort sits right behind that post,
+    // so the lantern stands in the snow just outside the gate instead
+    const fort = c.L.rects.snowball;
+    const tight = !!fort && c.L.fenceY - 122 < fort.y + fort.h - 10; // lantern top vs the fort's base
+    const px = tight ? c.L.gateX - 70 : c.L.gateX - 52;
+    const top = tight ? c.L.fenceY + 40 : c.L.fenceY - 86;
+    const depth = yardDepth(c.L, tight ? top : c.L.fenceY) + 1;
     const g = glowAt(c, px, top - 16, 0.55, 0.9, depth + 0.1);
     g.setAlpha(Math.max(0.3, g.alpha));
     sprite(c, 'lantern', px, top, depth, 0.5, 0.94, false).setTint(lerpColor(0xffffff, c.tint, 0.5));
@@ -227,12 +232,16 @@ const PLACERS: Record<string, (c: Ctx) => void> = {
   'decor.doghouse': (c) => {
     const { L, scene } = c;
     const Y = (f: number) => L.groundY + L.yardH * f;
-    const x = 594, base = Math.min(Y(0.5), L.fenceY - 50);
+    // short screens: a touch smaller and further left so the roof clears the shovel's snow pile
+    const tight = L.h < 1250;
+    const x = tight ? 582 : 594, base = Math.min(Y(0.5), L.fenceY - (tight ? 40 : 50));
     const depth = yardDepth(L, base);
     const house = sprite(c, 'doghouse', x, base, depth);
+    if (tight) house.setScale(0.45);
     const k = house.displayWidth / 130;
     const left = x - house.displayWidth / 2, top = base - house.displayHeight;
     const pup = sprite(c, 'pup', left + 65 * k, top + 106 * k, depth + 0.1, 0.5, 1);
+    if (tight) pup.setScale(0.45);
     // curious head tilts + a little peek bob
     const tilt = () => {
       if (!pup.active) return;

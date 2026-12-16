@@ -1,11 +1,13 @@
 import Phaser from 'phaser';
 import { audio } from '../../core/audio';
+import { now } from '../../core/clock';
 import { debug } from '../../core/debug';
 import { t } from '../../core/i18n';
 import type { Rect } from '../../core/input';
 import type { ChoreDef } from '../../core/registry';
 import { store } from '../../core/save';
 import { FOCAL, FONT_UI, hex } from '../../core/style';
+import { finaleMode } from '../../chores/finale/timing';
 import type { HubLayout } from './layout';
 
 export const MARKER_DEPTH = 900;
@@ -27,6 +29,17 @@ export function addHotspots(scene: Phaser.Scene, L: HubLayout, defs: ChoreDef[],
       scene.add.text(r.x + 4, r.y + 2, id, { fontFamily: FONT_UI, fontSize: '16px', color: '#ffffff' }).setAlpha(0.6).setDepth(MARKER_DEPTH - 1);
     }
   }
+  // Indoor rooms with several chores done today get ONE shared badge (the kitchen table got crowded with four)
+  const grouped = new Set<string>();
+  for (const room of ['kitchen', 'treeRoom'] as const) {
+    const inRoom = defs.filter((d) => d.room === room);
+    const done = inRoom.filter((d) => store.isDoneToday(d.id));
+    if (done.length < 2) continue;
+    done.forEach((d) => grouped.add(d.id));
+    const span = room === 'kitchen' ? L.kitchen : L.treeRoom;
+    roomBadge(scene, span.x1 - 26, L.ceilY + 34, done.length, inRoom.length);
+  }
+
   defs.forEach((def, i) => {
     const rect = L.rects[def.id] ?? def.hotspot;
     const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2;
@@ -45,7 +58,7 @@ export function addHotspots(scene: Phaser.Scene, L: HubLayout, defs: ChoreDef[],
       scene.tweens.add({ targets: glow, scale: 1.0, alpha: 1, duration: 1300, yoyo: true, repeat: -1, ease: 'Sine.easeInOut', delay });
       scene.tweens.add({ targets: spark, scale: 1.45, angle: 45, duration: 1300, yoyo: true, repeat: -1, ease: 'Sine.easeInOut', delay });
       scene.tweens.add({ targets: ring, scale: { from: 0.7, to: 1.7 }, alpha: { from: 0.9, to: 0 }, duration: 1800, repeat: -1, ease: 'Sine.easeOut', delay, repeatDelay: 600 });
-    } else {
+    } else if (!grouped.has(def.id)) {
       const shadow = scene.add.image(1, 3, 'star').setTint(FOCAL.ink).setAlpha(0.35).setScale(0.62);
       const star = scene.add.image(0, 0, 'star').setTint(FOCAL.gold).setScale(0.6);
       const check = scene.add.text(0, 2, '✓', { fontFamily: FONT_UI, fontSize: '22px', fontStyle: 'bold', color: hex(FOCAL.ink) }).setOrigin(0.5);
@@ -69,12 +82,36 @@ export function addHotspots(scene: Phaser.Scene, L: HubLayout, defs: ChoreDef[],
       scene.tweens.killTweensOf(m);
       m.setScale(1.35);
       scene.tweens.add({ targets: m, scale: 1, duration: 260, ease: 'Back.easeOut' });
-      namePill(scene, cx, rect.y - 8, t(`${def.id}.title`) + (done ? '  ★' : ''));
+      namePill(scene, cx, rect.y - 8, hotspotName(def.id) + (done ? '  ★' : ''));
       scene.time.delayedCall(320, () => onStart(def.id));
     });
     out.push({ id: def.id, rect, marker: m });
   });
   return out;
+}
+
+/** Name shown when a hotspot is tapped. The finale on an ordinary day is a rehearsal — say so. */
+function hotspotName(id: string): string {
+  const name = t(`${id}.title`);
+  if (id === 'finale' && finaleMode(now()) === 'rehearsal') return `${name} (${t('finale.rehearsal')})`;
+  return name;
+}
+
+/** One gold ✓ star for a room with n of total chores done today, with a small "n/total" chip. */
+function roomBadge(scene: Phaser.Scene, x: number, y: number, n: number, total: number): void {
+  const m = scene.add.container(x, y).setDepth(MARKER_DEPTH);
+  const shadow = scene.add.image(1, 3, 'star').setTint(FOCAL.ink).setAlpha(0.35).setScale(0.66);
+  const star = scene.add.image(0, 0, 'star').setTint(FOCAL.gold).setScale(0.64);
+  const check = scene.add.text(0, 2, '✓', { fontFamily: FONT_UI, fontSize: '22px', fontStyle: 'bold', color: hex(FOCAL.ink) }).setOrigin(0.5);
+  m.add([shadow, star, check]);
+  if (n < total) {
+    const chip = scene.add.text(0, 30, `${n}/${total}`, {
+      fontFamily: FONT_UI, fontSize: '17px', fontStyle: 'bold', color: hex(FOCAL.snow), backgroundColor: 'rgba(29,35,51,0.6)',
+      padding: { x: 6, y: 1 },
+    }).setOrigin(0.5);
+    m.add(chip);
+  }
+  scene.tweens.add({ targets: m, y: y - 4, duration: 1800, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
 }
 
 function namePill(scene: Phaser.Scene, x: number, y: number, text: string): void {

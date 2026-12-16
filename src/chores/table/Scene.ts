@@ -220,7 +220,14 @@ export default class TableScene extends ChoreScene {
 
   private drawMissing(g: Ghost, need: string): void {
     g.missing = true;
-    const rx = 72 * this.k, ry = 40 * this.k;
+    // label first: shrink it until it sits inside the dashed outline (long EN / RU phrases spilled out of it)
+    const label = this.add.text(g.x, g.y, this.tt(need), {
+      fontFamily: FONT_UI, fontSize: '19px', color: hex(0x8a7f70), fontStyle: 'bold', align: 'center', wordWrap: { width: 104 * this.k },
+      lineSpacing: -4,
+    }).setOrigin(0.5).setDepth(21);
+    for (let fs = 18; fs >= 14 && label.height > 66 * this.k; fs--) label.setFontSize(fs);
+    // an ellipse around a w×h box needs ~√2 × the half-sizes
+    const rx = Math.max(72 * this.k, label.width * 0.68 + 4), ry = Math.max(40 * this.k, label.height * 0.66 + 2);
     const gr = this.add.graphics().setDepth(20);
     gr.lineStyle(3, 0xb9b1a4, 0.8);
     const n = 28;
@@ -228,9 +235,6 @@ export default class TableScene extends ChoreScene {
       const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2;
       gr.lineBetween(g.x + Math.cos(a0) * rx, g.y + Math.sin(a0) * ry, g.x + Math.cos(a1) * rx, g.y + Math.sin(a1) * ry);
     }
-    this.add.text(g.x, g.y, this.tt(need), {
-      fontFamily: FONT_UI, fontSize: '19px', color: hex(0x8a7f70), fontStyle: 'bold', align: 'center', wordWrap: { width: 130 * this.k },
-    }).setOrigin(0.5).setDepth(21);
   }
 
   // ───────────────────────── 1–2. placing ─────────────────────────

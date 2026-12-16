@@ -384,7 +384,7 @@ export default class SledScene extends ChoreScene {
     if (this.state === 'intro' && this.gt > 1.0) {
       this.state = 'ride';
       rd.start(150);
-      this.sfx('bell', { volume: 0.25 });
+      this.sfx('jingle', { volume: 0.25 });
       this.sfx('whoosh', { volume: 0.2, pitch: 0.9 });
     }
 
@@ -550,7 +550,7 @@ export default class SledScene extends ChoreScene {
       } else if (sp > 230 && Math.random() < dt * (sp / 30)) {
         this.spray.emitParticleAt(rd.x - 70, rd.y - 2, 1);
       }
-      if (!rd.braking && this.sndT <= 0 && sp > 260) { this.sfx('snowstep', { volume: 0.05, pitch: 1.3 + sp / 2000 }); this.sndT = 0.55; }
+      if (!rd.braking && this.sndT <= 0 && sp > 260) { this.sfx('hiss', { volume: 0.05, pitch: 1.3 + sp / 2000 }); this.sndT = 0.55; }
     }
     // world-space flakes stream past as the camera rushes on
     const left = this.camX - 30, right = this.camX + W + 30;
@@ -601,7 +601,7 @@ export default class SledScene extends ChoreScene {
       this.puff.emitParticleAt(tx, R.y(tx), 8);
       kid.cheer();
       this.sfx('magic', { volume: 0.35 });
-      this.time.delayedCall(250, () => this.sfx('bell', { volume: 0.25 }));
+      this.time.delayedCall(250, () => this.sfx('jingle', { volume: 0.25 }));
       const sx = tx - this.camX, sy = R.y(tx) - this.camY - 170;
       this.juice.sparkle(sx, sy, FOCAL.gold, 12);
       this.juice.floatText(sx, sy - 30, this.tt('cheer'), FOCAL.snow);

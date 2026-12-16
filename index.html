@@ -7,6 +7,7 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Новый год" />
+    <meta name="format-detection" content="telephone=no, date=no, email=no, address=no" />
     <meta name="theme-color" content="#1b2440" />
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
     <link rel="icon" type="image/png" href="icons/icon-192.png" />
@@ -16,19 +17,35 @@
       html, body {
         margin: 0; padding: 0; width: 100%; height: 100%;
         background: #1b2440; overflow: hidden;
+        /* position:fixed stops iOS Safari's rubber-band / pull-to-refresh bounce that overflow:hidden alone doesn't */
+        position: fixed; inset: 0;
         overscroll-behavior: none; touch-action: none;
         -webkit-user-select: none; user-select: none;
         -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+        -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
       }
       #game { position: fixed; inset: 0; }
-      #game canvas { touch-action: none; display: block; }
+      #game canvas { touch-action: none; display: block; -webkit-touch-callout: none; }
       #safe-probe { position: fixed; visibility: hidden; pointer-events: none;
         padding: var(--sat) var(--sar) var(--sab) var(--sal); }
+      /* Shown from the first paint until the game canvas covers it (the JS bundle can take a few seconds on 4G). */
+      #boot-dot { position: fixed; left: 50%; top: 50%; width: 20px; height: 20px; margin: -10px 0 0 -10px;
+        border-radius: 50%; background: #f4f7fb; opacity: 0.5; animation: boot-pulse 1s ease-in-out infinite alternate; }
+      @keyframes boot-pulse { to { opacity: 0.12; } }
     </style>
   </head>
   <body>
+    <div id="boot-dot"></div>
     <div id="safe-probe"></div>
     <div id="game"></div>
+    <script>
+      // iOS ignores user-scalable=no for pinch; block Safari's gesture events and double-tap zoom.
+      for (const t of ['gesturestart', 'gesturechange', 'gestureend', 'dblclick']) document.addEventListener(t, (e) => e.preventDefault(), { passive: false });
+      document.addEventListener('contextmenu', (e) => e.preventDefault());
+      // Start the font downloads now (in parallel with the JS bundle) instead of when Boot asks for them.
+      // Same list as src/scenes/Boot.ts. Inline scripts run after the stylesheet with the @font-face rules has loaded.
+      if (document.fonts) for (const f of ['400 30px Nunito', '700 30px Nunito', '800 30px Nunito', '400 30px Comfortaa', '700 30px Comfortaa', '400 30px "Marck Script"']) document.fonts.load(f, 'ЁёAa').catch(() => {});
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

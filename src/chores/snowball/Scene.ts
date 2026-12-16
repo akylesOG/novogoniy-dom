@@ -99,6 +99,8 @@ export default class SnowballScene extends ChoreScene {
   private dots: Img[] = [];
   private ring!: Img;
   private flyPool: Img[] = [];
+  /** Ground shadow per flyPool ball (same index): shows the throw's track on bright snow. */
+  private flyShadows: Img[] = [];
   private flying: Flying[] = [];
   private splats: Img[] = [];
   private splatIdx = 0;
@@ -153,7 +155,7 @@ export default class SnowballScene extends ChoreScene {
   private resetState(): void {
     Object.assign(this, {
       state: 'play', gt: 0, throws: 0, hits: 0, combo: 0, bestCombo: 0, packed: false, everPacked: false, down: null, aim: null,
-      armed: false, hintStage: 0, pile: [], dots: [], flyPool: [], flying: [], splats: [], splatIdx: 0, texts: [], textIdx: 0,
+      armed: false, hintStage: 0, pile: [], dots: [], flyPool: [], flyShadows: [], flying: [], splats: [], splatIdx: 0, texts: [], textIdx: 0,
       targets: [], kidsT: [], crowsT: [], cansT: [], snowmanT: undefined, kid: undefined, surfaces: [],
     });
   }
@@ -259,7 +261,7 @@ export default class SnowballScene extends ChoreScene {
       }
     });
     this.pile.reverse(); // top first, so we take from the top
-    this.handBall = this.add.image(this.hand.x, this.hand.y, 'snowball.ball').setScale(0).setDepth(D.hand).setTint(this.ext);
+    this.handBall = this.add.image(this.hand.x, this.hand.y, 'snowball.ballFly').setScale(0).setDepth(D.hand).setTint(this.ext);
     // soft breathing glow on the pile until the first scoop
     const hintGlow = this.add.image(W / 2, this.fortTop - 50, 'glow').setScale(1.4).setAlpha(0).setDepth(D.pile - 0.5)
       .setBlendMode(Phaser.BlendModes.ADD).setTint(0xdfeaff);
@@ -272,7 +274,10 @@ export default class SnowballScene extends ChoreScene {
     for (let i = 0; i < 14; i++) this.dots.push(this.add.image(0, 0, 'snowball.aimDot').setDepth(D.dots).setVisible(false));
     this.ring = this.add.image(0, 0, 'snowball.ring').setDepth(D.dots).setVisible(false).setAlpha(0.9);
     this.tweens.add({ targets: this.ring, angle: 360, duration: 4000, repeat: -1 });
-    for (let i = 0; i < 5; i++) this.flyPool.push(this.add.image(0, 0, 'snowball.ball').setVisible(false).setDepth(D.fly).setTint(this.ext));
+    for (let i = 0; i < 5; i++) {
+      this.flyPool.push(this.add.image(0, 0, 'snowball.ballFly').setVisible(false).setDepth(D.fly).setTint(this.ext));
+      this.flyShadows.push(this.add.image(0, 0, 'snowball.shadow').setVisible(false).setDepth(D.dots - 0.5));
+    }
     for (let i = 0; i < 16; i++) this.splats.push(this.add.image(0, 0, 'snowball.splat').setVisible(false).setTint(this.ext));
     for (let i = 0; i < 6; i++) {
       this.texts.push(this.add.text(0, 0, '', {
@@ -361,7 +366,7 @@ export default class SnowballScene extends ChoreScene {
         this.tweens.killTweensOf(c);
         this.tweens.add({ targets: c, angle: { from: -6, to: 0 }, duration: 500, ease: 'Elastic.easeOut' });
         this.bubble(x, this.fenceTop - SIZE.kid.h + 10, this.tt(this.rand() < 0.5 ? 'giggle' : 'giggle2'));
-        this.sfx('pop', { volume: 0.5, pitch: 1.35 });
+        this.sfx('giggle', { volume: 0.5, pitch: 1.35 });
         this.time.delayedCall(140, () => this.sfx('pop', { volume: 0.4, pitch: 1.6 }));
         this.time.delayedCall(800, () => t.leave());
       },
@@ -429,7 +434,7 @@ export default class SnowballScene extends ChoreScene {
         this.bubble(img.x, img.y - 80 * s, this.tt('caw'));
         this.featherFx.explode(7, hx, hy);
         this.sfx('paper', { volume: 0.5, pitch: 1.3 });
-        this.sfx('pop', { volume: 0.35, pitch: 0.7 });
+        this.sfx('caw', { volume: 0.35, pitch: 0.7 });
         flyOff(true);
       },
       leave: () => flyOff(false),
@@ -805,10 +810,17 @@ export default class SnowballScene extends ChoreScene {
         const q = flightAt(fl.f, t);
         fl.img.setPosition(q.x, q.y).setScale(BALL_K * q.s).setAngle(fl.spin * t);
         if (fl.over && t > 0.8) { fl.img.setDepth(D.kids - 1); fl.img.setAlpha(clamp((1 - t) * 5, 0, 1)); }
+        // soft ground shadow along the straight track under the arc (fades in once it leaves the hand)
+        const sh = this.flyShadows[this.flyPool.indexOf(fl.img)];
+        if (sh) {
+          const a = clamp(t * 4, 0, 1) * (fl.over ? clamp((0.85 - t) * 6, 0, 1) : 1);
+          sh.setVisible(a > 0).setAlpha(a).setScale(q.s * 0.6).setPosition(q.x, lerp(fl.f.y0, fl.f.y1, t) + 10 * q.s);
+        }
       }
       if (t >= 1) {
         this.flying.splice(i, 1);
         fl.img.setVisible(false);
+        this.flyShadows[this.flyPool.indexOf(fl.img)]?.setVisible(false);
         this.land(fl);
       }
     }

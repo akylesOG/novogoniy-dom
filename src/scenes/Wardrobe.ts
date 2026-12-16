@@ -8,7 +8,7 @@ import { uiRows } from '../core/layout';
 import type { KidBody, OutfitSlot } from '../core/save';
 import { store } from '../core/save';
 import { FOCAL, FONT_UI, H, PALETTES, W, hex } from '../core/style';
-import { pill, type Pill } from '../core/ui';
+import { fadeIn, fadeTo, pill, type Pill } from '../core/ui';
 import {
   SLOTS, createKid, isVariantAvailable, preloadKid, variantPrice, variantTexture, variantsForSlot,
   type Kid, type OutfitVariant,
@@ -57,7 +57,7 @@ export default class Wardrobe extends Phaser.Scene {
     this.juice = new Juice(this);
     this.tabs = [];
     this.toggle = [];
-    this.cameras.main.fadeIn(300, 27, 36, 64);
+    fadeIn(this);
     addBackdrop(this, { kind: 'sky', snow: true });
     const rows = uiRows(this.game);
 
@@ -89,7 +89,7 @@ export default class Wardrobe extends Phaser.Scene {
     hit.on('pointerup', () => { audio.play('pop'); this.kid.wave(); });
 
     // ---- top bar ----
-    pill(this, rows.left + 46, rows.top + 38, '', () => this.scene.start('hub'), { icon: '←', width: 92 });
+    pill(this, rows.left + 46, rows.top + 38, '', () => fadeTo(this, 'hub'), { icon: '←', width: 92 });
     this.buildToggle(rows.right, rows.top + 38);
 
     // ---- caption, tabs, cards ----

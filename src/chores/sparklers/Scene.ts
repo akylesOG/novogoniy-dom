@@ -512,9 +512,10 @@ export default class SparklersScene extends ChoreScene {
     const R = () => Math.random();
     const alt = FW_COLORS[(FW_COLORS.indexOf(color) + 3) % FW_COLORS.length];
     const add = (vx: number, vy: number, o: { tint: number; life?: number; drag?: number; g?: number; s0?: number }) =>
+      // start each spark a short way out along its path: dozens of additive glows stacked on one point bloomed to white
       this.burst.spawn({
-        x, y, vx, vy, drag: o.drag ?? 1.7, g: o.g ?? 60, life: (o.life ?? 1.7) * (0.85 + R() * 0.3),
-        s0: (o.s0 ?? 0.42) * 0.62, s1: 0.07, a0: 1, fade: 1.2, twinkle: 0.2, tint: o.tint,
+        x: x + vx * 0.08, y: y + vy * 0.08, vx, vy, drag: o.drag ?? 1.7, g: o.g ?? 60, life: (o.life ?? 1.7) * (0.85 + R() * 0.3),
+        s0: (o.s0 ?? 0.42) * 0.62, s1: 0.07, a0: 0.74, fade: 1.2, twinkle: 0.2, tint: o.tint,
       });
     switch (type) {
       case 'peony':
@@ -546,7 +547,7 @@ export default class SparklersScene extends ChoreScene {
     // soft sky glow (gentle, never a white flash)
     const fl = this.flashes[this.flashIdx++ % this.flashes.length];
     this.tweens.killTweensOf(fl);
-    fl.setVisible(true).setPosition(x, y).setTint(type === 'willow' ? 0xffcf6a : color).setScale(3.2).setAlpha(0.24);
+    fl.setVisible(true).setPosition(x, y).setTint(type === 'willow' ? 0xffcf6a : color).setScale(3.2).setAlpha(0.18);
     this.tweens.add({ targets: fl, alpha: 0, scale: 4.4, duration: 900, ease: 'Sine.easeOut', onComplete: () => fl.setVisible(false) });
     // the boom arrives a little later the farther away it is
     const dist = Math.hypot(x - W / 2, y - H);

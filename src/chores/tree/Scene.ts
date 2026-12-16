@@ -240,7 +240,7 @@ export default class TreeScene extends ChoreScene {
 
   private toggleLights(): void {
     this.lightsOn = !this.lightsOn;
-    this.sfx('switch');
+    this.sfx('plug');
     this.placePlug(true);
     if (this.lightsOn) {
       this.time.delayedCall(260, () => { this.sfx('magic'); this.juice.sparkle(this.L.socket.x, this.L.socket.y, FOCAL.gold, 8); });

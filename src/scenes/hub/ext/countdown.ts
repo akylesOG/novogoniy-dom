@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { now } from '../../../core/clock';
 import { t } from '../../../core/i18n';
+import { uiRows } from '../../../core/layout';
 import { FOCAL, FONT_UI, hex } from '../../../core/style';
 import { hubCountdown, formatLeft } from '../../../chores/finale/timing';
 import type { HubExtension } from '../../Hub';
@@ -25,9 +26,12 @@ function draw(scene: Phaser.Scene, L: HubLayout): void {
 
   const ensureLabel = () => {
     if (label) return;
-    txt = scene.add.text(0, 0, '', { fontFamily: FONT_UI, fontSize: '21px', fontStyle: 'bold', color: hex(FOCAL.snow), align: 'center' }).setOrigin(0.5);
+    txt = scene.add.text(0, 0, '', { fontFamily: FONT_UI, fontSize: '22px', fontStyle: 'bold', color: hex(FOCAL.snow), align: 'center' }).setOrigin(0.5);
     bg = scene.add.graphics();
-    label = scene.add.container(Phaser.Math.Clamp(cx, 130, 590), r.y - 30, [bg, txt]).setDepth(905).setAlpha(0);
+    // under the hotspot, clear of the fence, the gate and the lamp head (above it everything is busy);
+    // kept above the bottom shop / wardrobe pills on short screens
+    const y = Math.min(r.y + r.h + 18, uiRows(scene.game).bottom - 38 - 30);
+    label = scene.add.container(Phaser.Math.Clamp(cx, 140, 580), y, [bg, txt]).setDepth(905).setAlpha(0);
     scene.tweens.add({ targets: label, alpha: 1, duration: 500 });
   };
   const ensureGlow = () => {
@@ -38,9 +42,9 @@ function draw(scene: Phaser.Scene, L: HubLayout): void {
   const setText = (s: string, hot: boolean) => {
     if (!txt || !bg || txt.text === s) return;
     txt.setText(s);
-    const w = txt.width + 30, h = txt.height + 14;
+    const w = txt.width + 34, h = txt.height + 14;
     bg.clear();
-    bg.fillStyle(hot ? 0x5a3a10 : FOCAL.ink, hot ? 0.75 : 0.5);
+    bg.fillStyle(hot ? 0x5a3a10 : FOCAL.ink, hot ? 0.8 : 0.66);
     bg.fillRoundedRect(-w / 2, -h / 2, w, h, Math.min(h / 2, 22));
   };
 
@@ -53,7 +57,7 @@ function draw(scene: Phaser.Scene, L: HubLayout): void {
     }
     ensureLabel();
     if (s.kind === 'countdown') setText(t('finale.hubCountdown', { t: formatLeft(s.ms) }), false);
-    else { ensureGlow(); setText(s.kind === 'hurry' ? `${t('finale.hubHurry')}\n${formatLeft(s.ms, false)}` : t('finale.hubNewYear'), true); }
+    else { ensureGlow(); setText(s.kind === 'hurry' ? `${t('finale.hubHurry')}  ${formatLeft(s.ms, false)}` : t('finale.hubNewYear'), true); }
     if (s.kind !== lastKind && lastKind && label) { label.setScale(1.15); scene.tweens.add({ targets: label, scale: 1, duration: 300, ease: 'Back.easeOut' }); }
     lastKind = s.kind;
   };

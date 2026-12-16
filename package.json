@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "shots": "node scripts/shots.mjs",
+    "perf": "node scripts/perf.mjs",
     "check": "npm run typecheck && npm run test && npm run build"
   },
   "type": "module",

@@ -4,7 +4,7 @@ import { markSceneReady } from '../core/debug';
 import { t } from '../core/i18n';
 import { store } from '../core/save';
 import { W, H } from '../core/style';
-import { label, pill, title } from '../core/ui';
+import { fadeIn, fadeTo, label, pill, title } from '../core/ui';
 import { createKidPicker, preloadKid } from '../kid';
 import { addBackdrop } from '../world';
 
@@ -15,6 +15,7 @@ export default class Start extends Phaser.Scene {
   preload(): void { preloadKid(this); }
 
   create(): void {
+    fadeIn(this);
     addBackdrop(this, { kind: 'outdoor', snow: true, horizon: 0.4 });
     const tl = title(this, W / 2, H * 0.24, t('app.title'), 96).setAlpha(0);
     this.tweens.add({ targets: tl, alpha: 1, y: H * 0.22, duration: 900, ease: 'Sine.easeOut' });
@@ -39,7 +40,6 @@ export default class Start extends Phaser.Scene {
   }
 
   private goHub(): void {
-    this.cameras.main.fadeOut(400, 27, 36, 64);
-    this.cameras.main.once('camerafadeoutcomplete', () => this.scene.start('hub'));
+    fadeTo(this, 'hub');
   }
 }

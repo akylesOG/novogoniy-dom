@@ -15,7 +15,7 @@ const strings: Strings = {
     whoops: 'Ой-ой!',
     plus: '+1',
     combo: 'Серия ×{n}!',
-    fight: 'Отличный бой!',
+    fight: 'Вот это бой!',
     tally: 'Попаданий: {hits} из {throws}',
   },
   en: {

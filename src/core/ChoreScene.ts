@@ -8,7 +8,7 @@ import { choreById, choreKey } from './registry';
 import { store } from './save';
 import type { ChoreResult, StarCount } from './stars';
 import { FOCAL, FONT_UI, H, W, hex } from './style';
-import { label, panel, pill, title } from './ui';
+import { fadeIn, fadeTo, label, panel, pill, title } from './ui';
 
 /**
  * Base class for every chore scene.
@@ -31,6 +31,9 @@ export abstract class ChoreScene extends Phaser.Scene {
   protected rows!: ReturnType<typeof uiRows>;
   private startedAt = 0;
   private hintText?: Phaser.GameObjects.Text;
+  private hintBg?: Phaser.GameObjects.Graphics;
+  private hintBox?: Phaser.GameObjects.Container;
+  private get hintY(): number { return this.rows.top + 134; }
   private finished = false;
 
   constructor(choreId: string) {
@@ -47,11 +50,15 @@ export abstract class ChoreScene extends Phaser.Scene {
     this.startedAt = this.time.now;
     this.juice = new Juice(this);
     this.rows = uiRows(this.game);
-    this.cameras.main.fadeIn(350, 27, 36, 64);
-    this.hintText = this.add.text(W / 2, this.rows.top + 130, '', {
-      fontFamily: FONT_UI, fontSize: '32px', color: hex(FOCAL.snow), align: 'center', fontStyle: 'bold',
-      wordWrap: { width: 560 }, stroke: hex(FOCAL.ink), strokeThickness: 6,
-    }).setOrigin(0.5).setDepth(2000).setAlpha(0);
+    fadeIn(this);
+    // hint line: white bold text on a soft translucent pill — the same on bright snow, dawn skies and dark rooms
+    this.hintText = this.add.text(0, 0, '', {
+      fontFamily: FONT_UI, fontSize: '31px', color: hex(FOCAL.snow), align: 'center', fontStyle: 'bold',
+      wordWrap: { width: 540 }, lineSpacing: -2, stroke: hex(FOCAL.ink), strokeThickness: 2,
+      shadow: { offsetX: 0, offsetY: 2, color: 'rgba(16,20,36,0.45)', blur: 6, fill: true, stroke: true },
+    }).setOrigin(0.5);
+    this.hintBg = this.add.graphics();
+    this.hintBox = this.add.container(W / 2, this.hintY, [this.hintBg, this.hintText]).setDepth(2000).setAlpha(0);
     this.build();
     pill(this, this.rows.left + 46, this.rows.top + 38, '', () => this.exitToHub(), { icon: '←', width: 92 });
     markSceneReady(this.scene.key);
@@ -59,12 +66,17 @@ export abstract class ChoreScene extends Phaser.Scene {
 
   /** Show / change the instruction line for the current step. */
   protected setHint(text: string): void {
-    const h = this.hintText;
-    if (!h) return;
+    const h = this.hintBox, txt = this.hintText, bg = this.hintBg;
+    if (!h || !txt || !bg) return;
     this.tweens.killTweensOf(h);
     if (!text) { this.tweens.add({ targets: h, alpha: 0, duration: 200 }); return; }
-    h.setText(text).setAlpha(0).setY(this.rows.top + 140);
-    this.tweens.add({ targets: h, alpha: 1, y: this.rows.top + 130, duration: 320, ease: 'Cubic.easeOut' });
+    txt.setText(text);
+    const w = Math.min(W - 64, txt.width + 52), hh = txt.height + 18;
+    bg.clear();
+    bg.fillStyle(FOCAL.ink, 0.4);
+    bg.fillRoundedRect(-w / 2, -hh / 2, w, hh, Math.min(hh / 2, 30));
+    h.setAlpha(0).setY(this.hintY + 10);
+    this.tweens.add({ targets: h, alpha: 1, y: this.hintY, duration: 320, ease: 'Cubic.easeOut' });
   }
 
   protected sfx(name: string, opts?: PlayOpts): void {
@@ -115,8 +127,6 @@ export abstract class ChoreScene extends Phaser.Scene {
   }
 
   protected exitToHub(): void {
-    this.cameras.main.resetFX(); // a still-running fade-in would swallow the fade-out
-    this.cameras.main.fadeOut(300, 27, 36, 64);
-    this.cameras.main.once('camerafadeoutcomplete', () => this.scene.start('hub'));
+    fadeTo(this, 'hub');
   }
 }

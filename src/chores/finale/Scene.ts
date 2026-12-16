@@ -706,7 +706,7 @@ export default class FinaleScene extends ChoreScene {
     this.input.setDraggable(ash, false);
     this.juice.arcTo(ash, this.L.glass.x, this.glassRim - 6, 60, 380, () => {
       this.sfx('clink', { volume: 0.4, pitch: 1.4 });
-      this.sfx('pour', { volume: 0.25, pitch: 1.8 });
+      this.sfx('fizz', { volume: 0.25, pitch: 1.8 });
       this.sfx('sparkle', { volume: 0.7 });
       // move the ash into the glass (between the drink and the crystal front)
       ash.setPosition(0, art.GLASS.rim + 6).setScale(0.36).setAngle(0);
@@ -863,7 +863,13 @@ export default class FinaleScene extends ChoreScene {
       rocket(this, x0, groundY + 10, tx, ty, Phaser.Utils.Array.GetRandom(FW_COLORS), 300);
     };
     [0, 350, 700].forEach((ms, i) => this.time.delayedCall(400 + ms, () => launch(W * (0.25 + i * 0.25), H * (0.3 + (i % 2) * 0.1))));
-    this.time.addEvent({ delay: 1500, loop: true, callback: () => { if (this.step === 'fireworks' || this.step === 'done') launch(); } });
+    let autoN = 0;
+    this.time.addEvent({ delay: 1150, loop: true, callback: () => {
+      if (this.step !== 'fireworks' && this.step !== 'done') return;
+      launch();
+      // every third salvo is a pair, so the sky stays full without a frantic rhythm
+      if (++autoN % 3 === 0) this.time.delayedCall(260, () => launch());
+    } });
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
       if (this.view !== 'sky' || this.step !== 'fireworks') return;
       if (p.y > groundY - 40 || p.y < this.rows.top + 90) return;

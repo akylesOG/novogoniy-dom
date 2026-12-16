@@ -591,7 +591,7 @@ export default class ShovelScene extends ChoreScene {
     const hand = this.add.image(this.bucket.x, this.bucket.y - 40, 'dot').setTint(0xc49a62).setScale(0.9).setDepth(D.kid + 1);
     this.juice.arcTo(hand, Phaser.Math.Clamp(tapX, tr.x0 + 60, tr.x1 - 60), cy, 80, 260, () => {
       hand.destroy();
-      this.sfx('grate', { volume: 0.22, pitch: 1.3 });
+      this.sfx('sand', { volume: 0.22, pitch: 1.3 });
       this.juice.puff(cx - 70, cy, 0xc49a62, 6);
       this.juice.puff(cx + 70, cy, 0xa77f4c, 6);
       const ice = this.ice[i];

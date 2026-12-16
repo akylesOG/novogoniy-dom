@@ -73,3 +73,32 @@ export function label(scene: Phaser.Scene, x: number, y: number, text: string, s
     wordWrap: { width: 600 },
   }).setOrigin(0.5);
 }
+
+/**
+ * Scene transitions — every scene enters and leaves with the same soft fade through the dusk-blue ink
+ * (never black, never a white flash).
+ */
+export const FADE = { inMs: 350, outMs: 300, r: 27, g: 36, b: 64 } as const;
+
+/** Call at the top of create(). */
+export function fadeIn(scene: Phaser.Scene, ms: number = FADE.inMs): void {
+  scene.cameras.main.fadeIn(ms, FADE.r, FADE.g, FADE.b);
+}
+
+/**
+ * Fade out, then start `key` (once). Safe to call twice; survives a still-running fade-in
+ * and very slow frames (safety net). Returns false if a transition is already running.
+ */
+export function fadeTo(scene: Phaser.Scene, key: string, data?: object): boolean {
+  const cam = scene.cameras.main;
+  if ((scene as unknown as { __leaving?: boolean }).__leaving) return false;
+  (scene as unknown as { __leaving?: boolean }).__leaving = true;
+  scene.events.once('shutdown', () => { (scene as unknown as { __leaving?: boolean }).__leaving = false; });
+  let started = false;
+  const start = () => { if (!started) { started = true; scene.scene.start(key, data); } };
+  cam.resetFX(); // a still-running fade-in would swallow the fade-out
+  cam.fadeOut(FADE.outMs, FADE.r, FADE.g, FADE.b);
+  cam.once('camerafadeoutcomplete', start);
+  scene.time.delayedCall(FADE.outMs + 600, start);
+  return true;
+}

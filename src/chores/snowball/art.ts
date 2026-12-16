@@ -483,6 +483,18 @@ function smHat(g: G): void {
   rrect(g, 18, 12, 6, 34, 3, 0xffffff, 0.3);
 }
 
+/** The ball in flight / in the hand: same ball with a soft blue-grey rim so it reads on bright daytime snow. */
+function ballFly(g: G): void {
+  circle(g, 32, 33, 31.5, 0x5a7096, 0.9);   // rim
+  circle(g, 33, 35, 28, 0x9cb1cf);          // shaded underside (reads on white snow)
+  circle(g, 30, 30.5, 25, SNOW);
+  circle(g, 42, 42, 7.5, SNOW_SH, 0.9);
+  circle(g, 40.5, 40.5, 6.5, SNOW);
+  g.fillStyle(0xffffff, 0.95);
+  g.fillEllipse(23, 21, 15, 9);
+  circle(g, 37, 18, 2.4, 0xffffff, 0.9);
+}
+
 /** A bright puff disc for the giggle / hit sparkles is the shared 'spark'; this is the shadow under a flying ball. */
 function shadow(g: G): void {
   g.fillStyle(INK, 0.22);
@@ -493,6 +505,7 @@ function shadow(g: G): void {
 export function bakeAll(scene: Phaser.Scene): void {
   const S = SIZE;
   bakeSprite(scene, 'snowball.ball', S.ball, S.ball, ball);
+  bakeSprite(scene, 'snowball.ballFly', S.ball, S.ball, ballFly);
   bakeSprite(scene, 'snowball.splat', 120, 96, splat);
   bakeSprite(scene, 'snowball.ring', 64, 64, ring);
   bakeSprite(scene, 'snowball.aimDot', 20, 20, (g) => { circle(g, 10, 10, 8, INK, 0.45); circle(g, 10, 10, 5, 0xffffff, 1); });

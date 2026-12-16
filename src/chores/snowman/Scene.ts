@@ -222,7 +222,7 @@ export default class SnowmanScene extends ChoreScene {
     const now = this.time.now;
     if (this.stepAcc > 46 && now - this.lastStep > 110) {
       this.stepAcc = 0; this.lastStep = now;
-      this.sfx(this.rand() < 0.25 ? 'crunch' : 'snowstep', { volume: 0.16 + b.r / 700, pitch: 1.35 - b.r / 260 });
+      this.sfx(this.rand() < 0.25 ? 'crunch' : 'roll', { volume: 0.16 + b.r / 700, pitch: 1.35 - b.r / 260 });
     }
     if (now - this.lastPuff > 240 && L > 6) {
       this.lastPuff = now;

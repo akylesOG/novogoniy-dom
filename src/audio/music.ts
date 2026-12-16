@@ -3,7 +3,7 @@
  *
  *  hub     «В лесу родилась ёлочка» — melody Leonid Bekman (1903), public domain. F major, 2/4,
  *          music box → celesta variation, soft bass + pad. Lullaby tempo.
- *  finale  "Jingle Bells" — James Lord Pierpont (1857), public domain. G major, verse + chorus,
+ *  finale  "Jingle Bells" — James Lord Pierpont (1857), public domain. G major, chorus first (it starts at «С Новым годом!») then verse,
  *          music box + celesta, oom-pah bass, sleigh bells.
  *  kitchen original light cheerful tune (C major).
  *  night   original very sparse celesta + pad (A minor).
@@ -111,11 +111,12 @@ const chorusChords: Chord[] = [
   ['G', 4], ['G', 4], ['G', 4], ['G', 4], ['C', 4], ['G', 4], ['A7', 4], ['D7', 4],
   ['G', 4], ['G', 4], ['G', 4], ['G', 4], ['C', 4], ['G', 4], ['D7', 4], ['G', 4],
 ];
-const jingleChords = [...verseChords, ...chorusChords];
+// The finale starts right at «С Новым годом!», so the loop opens with the festive chorus.
+const jingleChords = [...chorusChords, ...verseChords];
 const sleighBar: Note[] = [[84, 1, 0.7], [84, 1, 0.4], [84, 1, 0.7], [84, E, 0.4], [84, E, 0.55]];
 const sleighVerse: Note[] = Array.from({ length: 16 }, () => sleighBar.map(([m, l, v]) => [m, l, (v ?? 0.5) * 0.7] as Note)).flat();
 const sleighChorus: Note[] = Array.from({ length: 16 }, () => sleighBar).flat();
-const jingleMelody = [...verse, ...chorus];
+const jingleMelody = [...chorus, ...verse];
 
 const finale: MusicTrack = {
   id: 'finale',
@@ -125,7 +126,7 @@ const finale: MusicTrack = {
     { instrument: 'musicbox', volume: 0.85, notes: up(jingleMelody, 12, 0.85) },
     { instrument: 'celesta', volume: 0.6, notes: up(jingleMelody, 0, 0.7) },
     { instrument: 'softbass', volume: 0.7, notes: bassRootFifth(jingleChords, 0.6) },
-    { instrument: 'sleigh', volume: 0.55, notes: [...sleighVerse, ...sleighChorus] },
+    { instrument: 'sleigh', volume: 0.55, notes: [...sleighChorus, ...sleighVerse] },
     ...padVoices(jingleChords, 0.5).map((notes) => ({ instrument: 'pad', volume: 0.6, notes })),
   ],
 };

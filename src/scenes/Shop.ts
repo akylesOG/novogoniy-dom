@@ -8,7 +8,7 @@ import { uiRows } from '../core/layout';
 import { store } from '../core/save';
 import { catalog, type ShopItem } from '../core/shop';
 import { EASE, FOCAL, FONT_TITLE, FONT_UI, H, PALETTES, W, hex } from '../core/style';
-import { pill, type Pill } from '../core/ui';
+import { fadeIn, fadeTo, pill, type Pill } from '../core/ui';
 import { preloadKid, variantTexture } from '../kid';
 import { CARD_H, CARD_W, SPOT_Y, ensureUiTextures, shopBackground, shopLayout, type ShopLayout } from './shop/art';
 
@@ -24,8 +24,8 @@ registerStrings('shop', {
     wear: 'Надеть',
     worn: 'Надето ✓',
     buy: 'Купить за {n} ★',
-    need: 'Нужно ещё {n} ★ — сделай дела по дому!',
-    empty: 'Скоро завезут! Загляни попозже.',
+    need: 'Нужно ещё {n} ★ — помоги по дому!',
+    empty: 'Скоро завезут! Загляни попозже',
     'hint.ornament': 'Будет ждать в коробке у ёлки',
     'hint.topper': 'Для самой макушки ёлки',
     'hint.decor': 'Появится у твоего дома',
@@ -36,7 +36,7 @@ registerStrings('shop', {
   en: {
     title: 'Shop',
     'tab.ornaments': 'Ornaments',
-    'tab.decor': 'Decor',
+    'tab.decor': 'Home & yard',
     'tab.clothes': 'Clothes',
     owned: 'Owned ✓',
     show: 'Show',
@@ -45,7 +45,7 @@ registerStrings('shop', {
     worn: 'Wearing ✓',
     buy: 'Buy for {n} ★',
     need: 'You need {n} more ★ — help around the house!',
-    empty: 'New things arrive soon! Come back later.',
+    empty: 'New things are coming soon! Come back later',
     'hint.ornament': 'It will wait in the box by the tree',
     'hint.topper': 'For the very top of the tree',
     'hint.decor': 'It will appear at your house',
@@ -122,7 +122,7 @@ export default class Shop extends Phaser.Scene {
     this.animating = false;
     this.drag = undefined;
     this.vel = 0;
-    this.cameras.main.fadeIn(300, 27, 36, 64);
+    fadeIn(this);
     ensureUiTextures(this);
 
     const rows = uiRows(this.game);
@@ -601,12 +601,6 @@ export default class Shop extends Phaser.Scene {
   private go(key: string): void {
     if (this.leaving) return;
     this.leaving = true;
-    const cam = this.cameras.main;
-    let started = false;
-    const start = () => { if (!started) { started = true; this.scene.start(key); } };
-    cam.resetFX();
-    cam.fadeOut(260, 27, 36, 64);
-    cam.once('camerafadeoutcomplete', start);
-    this.time.delayedCall(800, start);
+    fadeTo(this, key);
   }
 }
