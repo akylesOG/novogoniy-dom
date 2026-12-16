@@ -1,0 +1,67 @@
+import Phaser from 'phaser';
+import { audio } from '../../core/audio';
+
+/** Festive but soft palette (no harsh white flashes). */
+export const FW_COLORS = [0xff6b7a, 0xffd25e, 0x6fd6ff, 0x8dff9e, 0xd79bff, 0xffa65e];
+
+const lighten = (c: number, k = 0.5) => Phaser.Display.Color.ValueToColor(c).lighten(k * 100).color;
+
+/**
+ * One firework burst at (x, y): a sphere of sparks, a crisp ring, glitter that drifts down, and a soft glow.
+ * Everything self-destructs. `small` is used for the tiny bursts seen through the room window.
+ */
+export function burst(scene: Phaser.Scene, x: number, y: number, color: number, depth: number, small = false, sound = true): void {
+  const k = small ? 0.22 : 1;
+  const second = FW_COLORS[(FW_COLORS.indexOf(color) + 2) % FW_COLORS.length];
+  const glow = scene.add.image(x, y, 'glow').setTint(color).setBlendMode(Phaser.BlendModes.ADD).setDepth(depth - 1)
+    .setScale(0.2).setAlpha(small ? 0.7 : 0.85);
+  scene.tweens.add({ targets: glow, scale: small ? 0.9 : 4.5, alpha: 0, duration: small ? 600 : 900, ease: 'Cubic.easeOut', onComplete: () => glow.destroy() });
+
+  const sphere = scene.add.particles(x, y, 'spark', {
+    speed: { min: 60 * k, max: 300 * k }, angle: { min: 0, max: 360 },
+    scale: { start: small ? 0.3 : 1.1, end: small ? 0 : 0.3 }, alpha: { start: 1, end: 0 },
+    lifespan: { min: small ? 500 : 1100, max: small ? 800 : 1800 }, gravityY: 90 * k,
+    rotate: { min: 0, max: 180 }, tint: [color, lighten(color, 0.25)], blendMode: small ? 'ADD' : 'NORMAL', emitting: false,
+  }).setDepth(depth);
+  sphere.explode(small ? 16 : 70);
+
+  const parts: Phaser.GameObjects.Particles.ParticleEmitter[] = [sphere];
+  if (!small) {
+    const ring = scene.add.particles(x, y, 'dot', {
+      speed: { min: 225, max: 245 }, angle: { min: 0, max: 360 },
+      scale: { start: 0.85, end: 0.3 }, alpha: { start: 1, end: 0.15 },
+      lifespan: 1300, gravityY: 70, tint: second, blendMode: 'NORMAL', emitting: false,
+    }).setDepth(depth);
+    ring.explode(40);
+    parts.push(ring);
+    const glitter = scene.add.particles(x, y, 'dot', {
+      speed: { min: 30, max: 160 }, angle: { min: 0, max: 360 },
+      scale: { start: 0.3, end: 0.06 }, alpha: { start: 1, end: 0 },
+      lifespan: { min: 1600, max: 2400 }, gravityY: 45, tint: [0xfff3c4, lighten(color, 0.7)], blendMode: 'ADD', emitting: false,
+    }).setDepth(depth);
+    scene.time.delayedCall(260, () => { if (glitter.active) glitter.explode(26); });
+    parts.push(glitter);
+    if (sound) audio.play('firework', { volume: 0.55, pitch: 0.9 + Math.random() * 0.25, pan: (x - 360) / 500 });
+  }
+  scene.time.delayedCall(small ? 1000 : 2800, () => parts.forEach((p) => p.destroy()));
+}
+
+/** A rocket climbing from (x0, y0) to (x, y) with a golden trail, then a burst. */
+export function rocket(scene: Phaser.Scene, x0: number, y0: number, x: number, y: number, color: number, depth: number): void {
+  const head = scene.add.image(x0, y0, 'dot').setTint(0xfff1c4).setScale(0.35).setBlendMode(Phaser.BlendModes.ADD).setDepth(depth);
+  const trail = scene.add.particles(0, 0, 'dot', {
+    speed: { min: 5, max: 30 }, scale: { start: 0.22, end: 0 }, alpha: { start: 0.9, end: 0 },
+    lifespan: 380, frequency: 22, tint: [0xffd27a, 0xffb35e], blendMode: 'ADD', gravityY: 40,
+  }).setDepth(depth - 1);
+  trail.startFollow(head);
+  audio.play('whoosh', { volume: 0.12, pitch: 1.6 });
+  scene.tweens.add({
+    targets: head, x, y, duration: 700 + Math.random() * 200, ease: 'Cubic.easeOut',
+    onComplete: () => {
+      head.destroy();
+      trail.stop();
+      scene.time.delayedCall(500, () => trail.destroy());
+      burst(scene, x, y, color, depth);
+    },
+  });
+}
