@@ -6,7 +6,7 @@ import { createKid, preloadKid, type Kid } from '../../kid';
 import { EXTERIOR_TINT } from '../../scenes/hub/paint';
 import { groundTint } from '../../scenes/hub/yard';
 import { addBackdrop, addGroundSnow, addSnow } from '../../world';
-import { ICICLE_X, MERLONS, RES, SIZE, bakeAll } from './art';
+import { BG_RES, ICICLE_X, MERLONS, RES, SIZE, bakeAll } from './art';
 import {
   ROUND_BALLS, Z, aimFromPull, clamp, depthAt, flightAt, flightMs, groundAt, inRect, lerp, liftFor, makeProj, pullFor,
   qualityOf, rng, seedOf, zAtY, type Aim, type AimCfg, type Flight, type Proj, type Rect,
@@ -143,7 +143,9 @@ export default class SnowballScene extends ChoreScene {
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => this.onDown(p));
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => this.onMove(p));
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => this.onUp(p));
-    this.events.on('update', (_t: number, dt: number) => { this.gt += Math.min(dt, 100); this.tick(this.gt); });
+    const onUpdate = (_t: number, dt: number) => { this.gt += Math.min(dt, 100); this.tick(this.gt); };
+    this.events.on('update', onUpdate);
+    this.events.once('shutdown', () => this.events.off('update', onUpdate));
     this.time.addEvent({ delay: 350, loop: true, callback: () => this.direct() });
 
     this.nextSpawn = this.gt + 1400;
@@ -197,7 +199,7 @@ export default class SnowballScene extends ChoreScene {
     const nfZ = 1.5;
     img(-26, Math.round(groundAt(this.P, nfZ)) + 4, 'snowball.fir', depthAt(nfZ), lerpColor(this.ext, 0xdde6f0, 0.1), 0.5, 1).setScale(1.5 / RES);
     // neighbour's board fence
-    img(0, this.fenceBase - SIZE.fence.base, 'snowball.fence', D.fence, this.tintFar(0.26));
+    img(0, this.fenceBase - SIZE.fence.base, 'snowball.fence', D.fence, this.tintFar(0.26)).setScale(1 / BG_RES);
     this.surfaces.push({ r: { x: 0, y: this.fenceTop - 6, w: W, h: SIZE.fence.boardH + 6 }, z: Z.fence, depth: D.fence });
 
     // shed with icicles (right)
@@ -241,7 +243,7 @@ export default class SnowballScene extends ChoreScene {
   }
 
   private buildFort(): void {
-    this.add.image(0, H - SIZE.fort.h, 'snowball.fort').setOrigin(0).setScale(1 / RES).setDepth(D.fort).setTint(this.ext);
+    this.add.image(0, H - SIZE.fort.h, 'snowball.fort').setOrigin(0).setScale(1 / BG_RES).setDepth(D.fort).setTint(this.ext);
     // the player's kid peeks from behind the wall on the left, facing the yard
     const scale = H < 1250 ? 0.56 : 0.62;
     const gapX = (MERLONS[0][1] + MERLONS[1][0]) / 2;
@@ -268,6 +270,7 @@ export default class SnowballScene extends ChoreScene {
     this.tweens.add({ targets: hintGlow, alpha: 0.5, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     const stop = () => { if (this.everPacked) { this.tweens.killTweensOf(hintGlow); hintGlow.destroy(); this.events.off('update', stop); } };
     this.events.on('update', stop);
+    this.events.once('shutdown', () => this.events.off('update', stop));
   }
 
   private buildPools(): void {
@@ -561,6 +564,7 @@ export default class SnowballScene extends ChoreScene {
     };
     sync();
     this.events.on('update', sync);
+    this.events.once('shutdown', () => this.events.off('update', sync));
     const upY = cutY + 72;
     const hiddenY = cutY + S.h + 50;
     const t = this.addTarget({

@@ -11,6 +11,8 @@ export interface ChoreRecord {
   /** YYYY-MM-DD of the last completion. Daily chores count as "done" only when this equals today. */
   doneOnDay?: string;
   timesDone: number;
+  /** Best star rating reached on `doneOnDay` (stars are paid once per day: replays only pay an improvement). */
+  dayStars?: number;
   /** Free-form per-chore state (e.g. how the result looks in the hub). Owned by that chore. */
   state?: unknown;
 }
@@ -58,15 +60,47 @@ export function migrate(raw: unknown): Save {
   if (!raw || typeof raw !== 'object') return d;
   const r = raw as Partial<Save> & { version?: number };
   // (future: if r.version === 1 → 2 ...)
+  // A hand-edited / truncated / foreign save must never crash a scene: every field is type-checked, bad ones → default.
+  const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {});
+  const arr = <T>(v: unknown, fallback: T[]): T[] => (Array.isArray(v) ? v as T[] : fallback);
+  const bool = (v: unknown, fallback: boolean): boolean => (typeof v === 'boolean' ? v : fallback);
+  const rt = obj(r.tree), rs = obj(r.settings);
+  const isPt = (p: unknown): p is PathPoint => !!p && Number.isFinite((p as PathPoint).x) && Number.isFinite((p as PathPoint).y);
+  const paths = (v: unknown): PathPoint[][] => arr<unknown>(v, []).filter(Array.isArray).map((l) => (l as unknown[]).filter(isPt)).filter((l) => l.length >= 2);
+  const strs = (v: unknown) => arr<unknown>(v, []).filter((x): x is string => typeof x === 'string');
+  const chores: Record<string, ChoreRecord> = {};
+  for (const [id, c] of Object.entries(obj(r.chores))) {
+    const o = obj(c);
+    if (!Object.keys(o).length) continue;
+    chores[id] = {
+      ...o,
+      bestStars: Number.isFinite(o.bestStars) ? o.bestStars as number : 0,
+      timesDone: Number.isFinite(o.timesDone) ? o.timesDone as number : 0,
+      doneOnDay: typeof o.doneOnDay === 'string' ? o.doneOnDay : undefined,
+    } as ChoreRecord;
+  }
+  const kid = obj(r.kid);
   return {
     ...d,
     ...r,
     version: 1,
-    tree: { ...d.tree, ...(r.tree ?? {}) },
-    settings: { ...d.settings, ...(r.settings ?? {}) },
-    chores: { ...(r.chores ?? {}) },
-    owned: Array.isArray(r.owned) ? r.owned : [],
-    decor: Array.isArray(r.decor) ? r.decor : [],
+    lang: r.lang === 'en' || r.lang === 'ru' ? r.lang : d.lang,
+    kid: kid.body === 'boy' || kid.body === 'girl' ? { body: kid.body, outfit: obj(kid.outfit) as Partial<Record<OutfitSlot, string>> } : null,
+    stars: Number.isFinite(r.stars) ? Math.max(0, Math.floor(r.stars as number)) : 0,
+    tree: {
+      ...d.tree,
+      ...rt,
+      ornaments: arr<Save['tree']['ornaments'][number]>(rt.ornaments, [])
+        .filter((o) => o && typeof o.itemId === 'string' && isPt(o)),
+      tinsel: paths(rt.tinsel),
+      garland: paths(rt.garland),
+      topper: typeof rt.topper === 'string' ? rt.topper : null,
+      lightsOn: bool(rt.lightsOn, false),
+    },
+    settings: { ...d.settings, ...rs, music: bool(rs.music, true), sfx: bool(rs.sfx, true) },
+    chores,
+    owned: strs(r.owned),
+    decor: strs(r.decor),
   };
 }
 
@@ -149,20 +183,27 @@ export class SaveStore {
     return this.data.chores[id]?.doneOnDay === today;
   }
 
-  /** Record a completion. Awards `stars` to the balance; best is kept. Returns stars awarded. */
+  /**
+   * Record a completion; best is kept. Stars are paid once per chore per day: a replay on the same day only pays
+   * the improvement over that day's best rating (no farming by re-entering). Returns stars awarded (may be 0).
+   */
   completeChore(id: string, stars: number, state?: unknown, today = dayKey()): number {
+    let awarded = stars;
     this.update((s) => {
       const prev = s.chores[id] ?? { bestStars: 0, timesDone: 0 };
+      const paidToday = prev.doneOnDay === today ? (prev.dayStars ?? prev.bestStars) : 0;
+      awarded = Math.max(0, stars - paidToday);
       s.chores[id] = {
         ...prev,
         bestStars: Math.max(prev.bestStars, stars),
         doneOnDay: today,
+        dayStars: Math.max(paidToday, stars),
         timesDone: prev.timesDone + 1,
         state: state === undefined ? prev.state : state,
       };
-      s.stars += stars;
+      s.stars += awarded;
     });
-    return stars;
+    return awarded;
   }
 
   setChoreState(id: string, state: unknown): void {

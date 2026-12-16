@@ -72,6 +72,16 @@ resolution limit was added.
   `textures.exists` guards). Removes the boot dot on READY.
 - **scripts/perf.mjs** — the probe above (sizes, load, scenes, leak, offline, update).
 
+## QA pass (2026-12-17): recommendations 1 and 2 done
+
+- **1× bakes:** `hub/paint.ts` RES 2 → 1 (also covers `shop.bg`). Full-screen layers baked at 1×: shovel `bakeAt`
+  (steps/static parts), snowball fort + fence, sparklers field + yard, snowman yard (1.5 → 1), tree fir + strands (1.5 → 1).
+  Small sprites that get scaled up keep their RES. Shots at 393×852 @3 before/after differ only in animated pixels
+  (mean |Δ| < 0.6/255). Texture MB: hub 36.3 → 22.0, shop 31.0 → 18.1, sparklers 29.3 → 21.0, tree 19.3 → 13.5,
+  shovel 32.1 → 28.6, snowball 27.7 → 24.1, snowman 29.5 → 27.8. Leak loop: 85 textures / 22 MB (was 36.3), flat; JS heap 58 → 40 MB.
+  sled.bg* were already 1×.
+- **Per-scene `update` cleanup:** sled, tree, table, sparklers, snowball (×3) now `off()` their own listeners on shutdown.
+
 ## Recommendations for other files (not changed here)
 
 1. **Bake at 1×, not 2× — biggest remaining memory/bake-time win.** The canvas is 720 wide, so a texture baked at

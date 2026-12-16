@@ -8,12 +8,15 @@ import { H, W } from '../../core/style';
 export const RES = 2;
 type Ctx = CanvasRenderingContext2D;
 
-export function paint(scene: Phaser.Scene, key: string, x0: number, y0: number, w: number, h: number, draw: (c: Ctx) => void): string {
+/** Full-width layers (field, yard) are shown 1:1 on the 720-px-wide backing store: 1× looks the same as 2×. */
+export const BG_RES = 1;
+
+export function paint(scene: Phaser.Scene, key: string, x0: number, y0: number, w: number, h: number, draw: (c: Ctx) => void, res: number = RES): string {
   if (scene.textures.exists(key)) return key;
-  const ct = scene.textures.createCanvas(key, Math.ceil(w * RES), Math.ceil(h * RES));
+  const ct = scene.textures.createCanvas(key, Math.ceil(w * res), Math.ceil(h * res));
   if (!ct) return key;
   const c = ct.getContext();
-  c.setTransform(RES, 0, 0, RES, -x0 * RES, -y0 * RES);
+  c.setTransform(res, 0, 0, res, -x0 * res, -y0 * res);
   draw(c);
   c.setTransform(1, 0, 0, 1, 0, 0);
   ct.refresh();
@@ -182,7 +185,7 @@ export function paintYard(scene: Phaser.Scene, g: Geo): { key: string; y0: numbe
     for (const f of [...g.firs].sort((a, b) => a.s - b.s)) fir(c, f.x, f.by, f.s);
     fence(c, 150, W + 10, g.groundY);
     houseCorner(c, g);
-  });
+  }, BG_RES);
   return { key, y0 };
 }
 
@@ -225,7 +228,7 @@ export function paintField(scene: Phaser.Scene, g: Geo): { key: string; y0: numb
     mound(360, g.groundY + 70, 160, 16);
     mound(640, g.groundY + 110, 120, 14);
     mound(250, H - 30, 220, 26);
-  });
+  }, BG_RES);
   return { key, y0 };
 }
 

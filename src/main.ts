@@ -27,7 +27,9 @@ const game = new Phaser.Game({
   height: H,
   backgroundColor: '#1b2440',
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
-  input: { activePointers: 2 },
+  // One touch pointer: no chore uses two fingers, and every drag handler tracks a single finger — a second touch
+  // (a palm, a curious sibling) must not end or hijack the first finger's drag. Extra touches are ignored.
+  input: { activePointers: 1 },
   render: { antialias: true, roundPixels: false },
   fps: { target: 60 },
   scene: [Boot, ...others, ...chores.map((c) => c.scene)],

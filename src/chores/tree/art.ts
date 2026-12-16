@@ -181,9 +181,12 @@ export function treeArtRect(b: Box, boxTop: number): TreeArt {
   return { x: b.x0 - 30, y: b.y0 - 12, w: b.w + 60, h: boxTop + 40 - (b.y0 - 12) };
 }
 
+/** The fir + strand layers are shown 1:1 on the 720-px-wide backing store, so 1× looks the same as 1.5×. */
+export const TREE_RES = 1;
+
 export function paintTree(scene: Phaser.Scene, key: string, b: Box, boxTop: number): TreeArt {
   const R = treeArtRect(b, boxTop);
-  paintTexture(scene, key, R.x, R.y, R.w, R.h, 1.5, (c) => {
+  paintTexture(scene, key, R.x, R.y, R.w, R.h, TREE_RES, (c) => {
     const cx = b.x0 + b.w / 2;
     const bk = bucketRect(b, boxTop);
     // trunk

@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { audio } from '../core/audio';
-import { phase as clockPhase } from '../core/clock';
+import { dayKey, phase as clockPhase } from '../core/clock';
 import { debug, markSceneReady } from '../core/debug';
 import { t } from '../core/i18n';
 import { uiRows } from '../core/layout';
@@ -98,6 +98,11 @@ export default class Hub extends Phaser.Scene {
 
     // ---- UI
     this.buildUi();
+
+    // Left open past midnight (or resumed from the background next morning): redraw for the new day, so the daily
+    // chores show as fresh again (done badges, snowman, splats, sparklers go; the tree stays).
+    const day = dayKey();
+    this.time.addEvent({ delay: 5000, loop: true, callback: () => { if (dayKey() !== day) this.go('hub'); } });
 
     audio.playMusic('hub');
     markSceneReady('hub');

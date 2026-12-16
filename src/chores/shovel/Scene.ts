@@ -630,8 +630,11 @@ export default class ShovelScene extends ChoreScene {
     this.finalQ = this.quality();
     const clearedPct = Math.round(this.grid.pct * 1000) / 10;
     this.time.delayedCall(1700, () => {
-      if (this.bonusStar) store.update((s) => { s.stars += 1; });
-      this.complete({ quality: this.finalQ }, { day: dayKey(), clearedPct, bonusStar: this.bonusStar });
+      // the bonus star is paid once per day (a same-day replay finds the same seeded star again)
+      const prev = store.chore('shovel').state as { bonusStar?: boolean } | undefined;
+      const paidToday = store.isDoneToday('shovel') && !!prev?.bonusStar;
+      if (this.bonusStar && !paidToday) store.update((s) => { s.stars += 1; });
+      this.complete({ quality: this.finalQ }, { day: dayKey(), clearedPct, bonusStar: this.bonusStar || paidToday });
     });
   }
 

@@ -6,7 +6,7 @@ import { drawPath, makeDraggable } from '../../core/input';
 import { store } from '../../core/save';
 import { EASE, FOCAL, FONT_UI, PALETTES, W, H, hex } from '../../core/style';
 import { pill, type Pill } from '../../core/ui';
-import { BEAD_COLORS, drawBeads, drawTinsel, paintBox, paintRoom, paintSmall, paintTexture, paintTree, strandPts, type RoomLayout } from './art';
+import { BEAD_COLORS, drawBeads, drawTinsel, paintBox, paintRoom, paintSmall, paintTexture, paintTree, strandPts, TREE_RES, type RoomLayout } from './art';
 import {
   anchors, drapeStroke, fromNorm, goalMet, GOAL_ORNAMENTS, lightRows, quality, silhouette, strandLengthOnTree, toNorm,
   type Anchor, type Box, type Pt, type TreeDeco,
@@ -111,7 +111,9 @@ export default class TreeScene extends ChoreScene {
     const zr = { x: this.box.x0 - 30, y: this.box.y0 - 10, w: this.box.w + 60, h: this.box.h + 30 };
     drawPath(this, zr, (pts) => this.finishStrand(pts), (pts) => this.previewStrand(pts), 5);
 
-    this.events.on('update', (_t: number, dt: number) => this.tick(dt));
+    const onUpdate = (_t: number, dt: number) => this.tick(dt);
+    this.events.on('update', onUpdate);
+    this.events.once('shutdown', () => this.events.off('update', onUpdate));
     this.refresh(false);
   }
 
@@ -159,7 +161,7 @@ export default class TreeScene extends ChoreScene {
 
     const tk = `tree.fir.${Math.round(this.box.w)}.${Math.round(this.box.h)}`;
     const R = paintTree(this, tk, this.box, this.L.boxTop);
-    this.treeImg = this.add.image(R.x, R.y, tk).setOrigin(0, 0).setScale(1 / 1.5).setDepth(DEPTH.tree);
+    this.treeImg = this.add.image(R.x, R.y, tk).setOrigin(0, 0).setScale(1 / TREE_RES).setDepth(DEPTH.tree);
     paintSmall(this);
 
     // strands layer (re-painted when tinsel / beads change)
@@ -594,11 +596,11 @@ export default class TreeScene extends ChoreScene {
 
   private repaintStrands(): void {
     const r = this.strandRect;
-    paintTexture(this, 'tree.strands', r.x, r.y, r.w, r.h, 1.5, (c) => {
+    paintTexture(this, 'tree.strands', r.x, r.y, r.w, r.h, TREE_RES, (c) => {
       this.tinsel.forEach((s, i) => drawTinsel(c, strandPts(s, this.box), this.inside, this.ks, 17 + i * 31));
       this.garland.forEach((s, i) => drawBeads(c, strandPts(s, this.box), this.inside, this.ks, i * 2));
     }, true);
-    if (!this.strandsImg) this.strandsImg = this.add.image(r.x, r.y, 'tree.strands').setOrigin(0, 0).setScale(1 / 1.5).setDepth(DEPTH.strands);
+    if (!this.strandsImg) this.strandsImg = this.add.image(r.x, r.y, 'tree.strands').setOrigin(0, 0).setScale(1 / TREE_RES).setDepth(DEPTH.strands);
     else this.strandsImg.setTexture('tree.strands');
     // twinkling glints on the tinsel / beads
     this.glints.forEach((g) => { this.tweens.killTweensOf(g); g.destroy(); });

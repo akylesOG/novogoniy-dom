@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { audio } from '../core/audio';
-import { markSceneReady } from '../core/debug';
+import { debug, markSceneReady } from '../core/debug';
 import { lang, t } from '../core/i18n';
 import { uiRows } from '../core/layout';
 import { store } from '../core/save';
@@ -11,8 +11,11 @@ import { addBackdrop } from '../world';
 export default class Settings extends Phaser.Scene {
   constructor() { super('settings'); }
 
-  create(): void {
+  create(data?: { status?: string }): void {
     fadeIn(this);
+    const leaving = () => !!(this as unknown as { __leaving?: boolean }).__leaving;
+    // the save's sound settings → audio (after an import / reset they may have changed)
+    const applyAudio = () => { const st = store.get().settings; audio.setMusic(st.music && !debug.mute); audio.setSfx(st.sfx && !debug.mute); };
     addBackdrop(this, { kind: 'sky', snow: true });
     const rows = uiRows(this.game);
     this.add.existing(panel(this, W / 2, H / 2 + 20, 620, 900));
@@ -24,6 +27,7 @@ export default class Settings extends Phaser.Scene {
     const gap = 112;
 
     const langBtn = pill(this, W / 2, y0, `${t('settings.lang')}: ${lang() === 'ru' ? 'Русский' : 'English'}`, () => {
+      if (leaving()) return; // a fast double tap would flip the language straight back
       store.update((s) => { s.lang = s.lang === 'ru' ? 'en' : 'ru'; });
       fadeTo(this, 'settings');
     }, { width: 500 });
@@ -40,7 +44,7 @@ export default class Settings extends Phaser.Scene {
       sfxBtn.setLabel(`${t('settings.sfx')}: ${onOff(store.get().settings.sfx)}`);
     }, { width: 500 });
 
-    const status = label(this, W / 2, y0 + gap * 4.72, '', 26, FOCAL.gold);
+    const status = label(this, W / 2, y0 + gap * 4.72, data?.status ? t(data.status) : '', 26, FOCAL.gold);
 
     pill(this, W / 2, y0 + gap * 3, t('settings.export'), () => {
       const code = store.exportCode();
@@ -51,11 +55,15 @@ export default class Settings extends Phaser.Scene {
     pill(this, W / 2, y0 + gap * 4, t('settings.import'), () => {
       const code = window.prompt(t('settings.importPrompt'));
       if (!code) return;
-      status.setText(store.importCode(code) ? t('settings.importOk') : t('settings.importFail'));
+      if (!store.importCode(code)) { status.setText(t('settings.importFail')); return; }
+      // the imported save may carry another language / sound settings: apply them and redraw this screen
+      applyAudio();
+      fadeTo(this, 'settings', { status: 'settings.importOk' });
     }, { width: 500 });
 
     pill(this, W / 2, y0 + gap * 5.6, t('settings.reset'), () => {
-      if (window.confirm(t('settings.reset') + '?')) { store.reset(); fadeTo(this, 'start'); }
+      if (leaving()) return;
+      if (window.confirm(t('settings.reset') + '?')) { store.reset(); applyAudio(); fadeTo(this, 'start'); }
     }, { width: 360, fill: FOCAL.ornamentRed, alpha: 0.6, fontSize: 26 });
 
     void langBtn;

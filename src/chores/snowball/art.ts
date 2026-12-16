@@ -26,14 +26,17 @@ const CROW_GREY = 0x9da3ad;
 const CROW_BLACK = 0x30333c;
 const ENAMEL = 0x3f7fc4;
 
-export function bakeSprite(scene: Phaser.Scene, key: string, w: number, h: number, draw: (g: G) => void): string {
+/** Full-width layers (fort, fence) are shown 1:1 on the 720-px-wide backing store: 1× looks the same as 2×. */
+export const BG_RES = 1;
+
+export function bakeSprite(scene: Phaser.Scene, key: string, w: number, h: number, draw: (g: G) => void, res: number = RES): string {
   if (scene.textures.exists(key)) return key;
   const g = scene.make.graphics({}, false);
   g.save();
-  g.scaleCanvas(RES, RES);
+  g.scaleCanvas(res, res);
   draw(g);
   g.restore();
-  g.generateTexture(key, Math.ceil(w * RES), Math.ceil(h * RES));
+  g.generateTexture(key, Math.ceil(w * res), Math.ceil(h * res));
   g.destroy();
   return key;
 }
@@ -510,8 +513,8 @@ export function bakeAll(scene: Phaser.Scene): void {
   bakeSprite(scene, 'snowball.ring', 64, 64, ring);
   bakeSprite(scene, 'snowball.aimDot', 20, 20, (g) => { circle(g, 10, 10, 8, INK, 0.45); circle(g, 10, 10, 5, 0xffffff, 1); });
   bakeSprite(scene, 'snowball.shadow', 48, 16, shadow);
-  bakeSprite(scene, 'snowball.fort', S.fort.w, S.fort.h, fort);
-  bakeSprite(scene, 'snowball.fence', S.fence.w, S.fence.h, nFence);
+  bakeSprite(scene, 'snowball.fort', S.fort.w, S.fort.h, fort, BG_RES);
+  bakeSprite(scene, 'snowball.fence', S.fence.w, S.fence.h, nFence, BG_RES);
   bakeSprite(scene, 'snowball.fir', S.fir.w, S.fir.h, (g) => fir(g, S.fir.w / 2, S.fir.h - 4, 1));
   bakeSprite(scene, 'snowball.shed', S.shed.w, S.shed.h, shed);
   bakeSprite(scene, 'snowball.lamp', S.lamp.w, S.lamp.h, lamp);

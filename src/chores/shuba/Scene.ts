@@ -142,6 +142,7 @@ export default class ShubaScene extends ChoreScene {
     audio.playMusic('kitchen');
     this.layers = []; this.bowls.clear(); this.entries = []; this.dill = []; this.cells = [];
     this.wrong = 0; this.mayoCov = []; this.layerIdx = 0; this.busy = false; this.smoothP = 0; this.stains = 0;
+    this.topY = BASE_Y; this.lastMayo = null; this.lastSqueak = 0;
     this.rng = new Phaser.Math.RandomDataGenerator(['shuba']);
 
     this.T = addKitchen(this).tableY;

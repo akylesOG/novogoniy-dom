@@ -135,7 +135,9 @@ export default class SledScene extends ChoreScene {
     });
     this.input.on('pointerup', () => { this.holding = false; });
     this.input.on('pointerupoutside', () => { this.holding = false; });
-    this.events.on('update', (_t: number, dt: number) => this.tick(Math.min(dt, 100) / 1000));
+    const onUpdate = (_t: number, dt: number) => this.tick(Math.min(dt, 100) / 1000);
+    this.events.on('update', onUpdate);
+    this.events.once('shutdown', () => this.events.off('update', onUpdate));
 
     if (this.state === 'intro') this.setHint(this.tt('go'));
     this.hintAt = 0;

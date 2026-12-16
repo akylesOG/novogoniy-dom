@@ -90,3 +90,41 @@ describe('stars', () => {
     expect(defaultStars({ quality: 0.9, seconds: 10 }, 30)).toBe(3);
   });
 });
+
+describe('save hardening (QA)', () => {
+  it('pays stars once per chore per day; a better replay pays only the difference', () => {
+    const s = new SaveStore(memKV());
+    expect(s.completeChore('olivier', 1, undefined, '2026-12-20')).toBe(1);
+    expect(s.completeChore('olivier', 1, undefined, '2026-12-20')).toBe(0);
+    expect(s.completeChore('olivier', 3, undefined, '2026-12-20')).toBe(2);
+    expect(s.completeChore('olivier', 3, undefined, '2026-12-20')).toBe(0);
+    expect(s.get().stars).toBe(3);
+    expect(s.completeChore('olivier', 2, undefined, '2026-12-21')).toBe(2);
+    expect(s.get().stars).toBe(5);
+    expect(s.chore('olivier')).toMatchObject({ bestStars: 3, timesDone: 5 });
+  });
+  it('migrates corrupted field types without throwing', () => {
+    const m = migrate({ version: 1, lang: 'de', kid: 5, stars: 'x', owned: 'a', chores: { a: null, b: { bestStars: 'z' } },
+      tree: { ornaments: null, tinsel: [[{ x: 1, y: 2 }, null, { x: 3, y: 4 }], 7], garland: 'g', topper: 3 }, settings: null });
+    expect(m.lang).toBe('ru');
+    expect(m.kid).toBeNull();
+    expect(m.stars).toBe(0);
+    expect(m.owned).toEqual([]);
+    expect(m.chores.a).toBeUndefined();
+    expect(m.chores.b.bestStars).toBe(0);
+    expect(m.tree.ornaments).toEqual([]);
+    expect(m.tree.tinsel).toEqual([[{ x: 1, y: 2 }, { x: 3, y: 4 }]]);
+    expect(m.tree.garland).toEqual([]);
+    expect(m.tree.topper).toBeNull();
+    expect(m.settings).toEqual({ music: true, sfx: true });
+  });
+  it('export → import round-trips (incl. Cyrillic)', () => {
+    const a = new SaveStore(memKV());
+    a.update((d) => { d.stars = 42; d.owned.push('orn.cosmonaut'); d.kid = { body: 'boy', outfit: { hat: 'ушанка' } }; });
+    a.completeChore('tree', 3, undefined, '2026-12-20');
+    const b = new SaveStore(memKV());
+    expect(b.importCode(a.exportCode())).toBe(true);
+    expect(b.get()).toEqual(a.get());
+    expect(b.importCode('not a code')).toBe(false);
+  });
+});

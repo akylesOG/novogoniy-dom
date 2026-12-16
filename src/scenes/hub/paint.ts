@@ -2,8 +2,11 @@ import Phaser from 'phaser';
 import type { DayPhase } from '../../core/clock';
 import { lerpColor } from '../../core/style';
 
-/** Texture resolution multiplier for baked art (crisp on retina, then displayed at 1/RES). */
-export const RES = 2;
+/**
+ * Texture resolution multiplier for baked art (displayed at 1/RES). The canvas backing store is 720 px wide
+ * (1 game unit = 1 device px), so 2× never showed its extra texels — 1× looks the same at ¼ of the GPU memory.
+ */
+export const RES = 1;
 
 export type G = Phaser.GameObjects.Graphics;
 

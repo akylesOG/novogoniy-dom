@@ -35,6 +35,7 @@ export abstract class ChoreScene extends Phaser.Scene {
   private hintBox?: Phaser.GameObjects.Container;
   private get hintY(): number { return this.rows.top + 134; }
   private finished = false;
+  private backPill?: Phaser.GameObjects.Container;
 
   constructor(choreId: string) {
     super({ key: choreKey(choreId) });
@@ -60,7 +61,7 @@ export abstract class ChoreScene extends Phaser.Scene {
     this.hintBg = this.add.graphics();
     this.hintBox = this.add.container(W / 2, this.hintY, [this.hintBg, this.hintText]).setDepth(2000).setAlpha(0);
     this.build();
-    pill(this, this.rows.left + 46, this.rows.top + 38, '', () => this.exitToHub(), { icon: '←', width: 92 });
+    this.backPill = pill(this, this.rows.left + 46, this.rows.top + 38, '', () => this.exitToHub(), { icon: '←', width: 92 });
     markSceneReady(this.scene.key);
   }
 
@@ -98,15 +99,16 @@ export abstract class ChoreScene extends Phaser.Scene {
     const result: ChoreResult = { quality: Phaser.Math.Clamp(r.quality, 0, 1), seconds: r.seconds ?? this.elapsed() };
     const def = choreById(this.choreId);
     const stars: StarCount = def ? def.stars(result) : 1;
-    store.completeChore(this.choreId, stars, hubState);
+    const awarded = store.completeChore(this.choreId, stars, hubState);
     this.setHint('');
     this.sfx('success');
-    this.time.delayedCall(450, () => this.showResult(stars));
+    this.time.delayedCall(450, () => this.showResult(stars, awarded));
   }
 
-  private showResult(stars: StarCount): void {
+  private showResult(stars: StarCount, awarded: number): void {
     const cx = W / 2, cy = H / 2;
     const shade = this.add.rectangle(cx, cy, W, H, FOCAL.ink, 0).setDepth(3000).setInteractive();
+    this.backPill?.setDepth(3002); // ← still leaves while the card is up (the shade blocks everything else)
     this.tweens.add({ targets: shade, fillAlpha: 0.35, duration: 300 });
     const card = this.add.container(cx, cy + 40).setDepth(3001).setAlpha(0);
     card.add(panel(this, 0, 0, 560, 460));
@@ -120,7 +122,10 @@ export abstract class ChoreScene extends Phaser.Scene {
         if (i < stars) { this.sfx('star', { pitch: 1 + i * 0.12 }); this.juice.sparkle(cx - 130 + i * 130, cy + 70, FOCAL.gold, 8); }
       });
     }
-    card.add(label(this, 0, 120, t('complete.stars', { n: stars }), 34, FOCAL.gold));
+    // replay on the same day: stars were already paid today (only an improvement pays)
+    card.add(awarded > 0
+      ? label(this, 0, 120, t('complete.stars', { n: awarded }), 34, FOCAL.gold)
+      : label(this, 0, 120, t('complete.paidToday'), 26, FOCAL.snow));
     const btn = pill(this, 0, 190, t('ui.continue'), () => this.exitToHub(), { fill: FOCAL.pine, alpha: 1, width: 300 });
     card.add(btn);
     this.tweens.add({ targets: card, alpha: 1, y: cy, duration: 420, ease: 'Back.easeOut' });

@@ -107,7 +107,9 @@ export default class TableScene extends ChoreScene {
     (window as unknown as { __table: unknown }).__table = this.dbg;
     this.setHint(this.tt('place'));
     this.time.delayedCall(250, () => this.nextBatch());
-    this.events.on('update', () => this.tick());
+    const onUpdate = () => this.tick();
+    this.events.on('update', onUpdate);
+    this.events.once('shutdown', () => this.events.off('update', onUpdate));
   }
 
   // ───────────────────────── helpers ─────────────────────────

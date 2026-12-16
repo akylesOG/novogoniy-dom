@@ -9,6 +9,8 @@ import { rng } from './geometry';
 
 type G = Phaser.GameObjects.Graphics;
 export const RES = 2;
+/** Full-screen world layers are shown 1:1 on the 720-px-wide backing store: 1× looks the same as 2×. */
+const BG_RES = 1;
 
 /** Bake art drawn in WORLD coords inside box (x, y, w, h); returns an image placed over that box. */
 export function bakeAt(scene: Phaser.Scene, key: string, x: number, y: number, w: number, h: number,
@@ -16,14 +18,14 @@ export function bakeAt(scene: Phaser.Scene, key: string, x: number, y: number, w
   if (!scene.textures.exists(key)) {
     const g = scene.make.graphics({}, false);
     g.save();
-    g.scaleCanvas(RES, RES);
+    g.scaleCanvas(BG_RES, BG_RES);
     g.translateCanvas(-x, -y);
     draw(g);
     g.restore();
-    g.generateTexture(key, Math.ceil(w * RES), Math.ceil(h * RES));
+    g.generateTexture(key, Math.ceil(w * BG_RES), Math.ceil(h * BG_RES));
     g.destroy();
   }
-  return scene.add.image(x, y, key).setOrigin(0, 0).setScale(1 / RES);
+  return scene.add.image(x, y, key).setOrigin(0, 0).setScale(1 / BG_RES);
 }
 
 /** Bake a sprite texture drawn in local coords 0..w × 0..h (displayed at 1/RES → w×h game units). */

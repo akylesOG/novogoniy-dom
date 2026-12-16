@@ -165,7 +165,7 @@ export function addScenery(scene: Phaser.Scene, ph: DayPhase): { glows: Phaser.G
   const ext = EXTERIOR_TINT[ph];
   const y0 = g.fenceY - 360, y1 = g.houseBase + 40;
   const key = `snowman.yard.${H}`;
-  paint(scene, key, 0, y0, W, y1 - y0, 1.5, (c) => {
+  paint(scene, key, 0, y0, W, y1 - y0, 1, (c) => { // 1:1 on the 720-px backing store
     fir(c, 600, g.fenceY - 6, 1.05);
     birch(c, 330, g.fenceY - 2, 300);
     fir(c, 700, g.fenceY + 2, 0.8);
@@ -174,7 +174,7 @@ export function addScenery(scene: Phaser.Scene, ph: DayPhase): { glows: Phaser.G
     rowanBush(c, 250, g.fenceY + 8);
     houseCorner(c, g);
   });
-  scene.add.image(0, y0, key).setOrigin(0).setScale(1 / 1.5).setDepth(20).setTint(ext);
+  scene.add.image(0, y0, key).setOrigin(0).setDepth(20).setTint(ext);
 
   // field (white texture tinted like the hub ground)
   const fkey = `snowman.field.${H}`;

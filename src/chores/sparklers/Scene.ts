@@ -8,7 +8,7 @@ import { createKid, preloadKid, type Kid } from '../../kid';
 import { EXTERIOR_TINT } from '../../scenes/hub/paint';
 import { groundTint } from '../../scenes/hub/yard';
 import { addBackdrop, horizonY } from '../../world';
-import { RES, STICK, eaveBulbs, firBulbs, geo, paintField, paintProps, paintWindow, paintYard, type Geo } from './art';
+import { BG_RES, RES, STICK, eaveBulbs, firBulbs, geo, paintField, paintProps, paintWindow, paintYard, type Geo } from './art';
 import { Pool } from './fx';
 import {
   DONE_AT, comingYear, coverage, lightAlong, qualityOf, rng, sampleStrokes, seedOf, shapeOrder, shapeStrokes,
@@ -118,7 +118,9 @@ export default class SparklersScene extends ChoreScene {
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => this.onDown(p));
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => this.onMove(p));
     this.input.on('pointerup', () => this.onUp());
-    this.events.on('update', (_t: number, dtMs: number) => this.tick(Math.min(dtMs, 100) / 1000));
+    const onUpdate = (_t: number, dtMs: number) => this.tick(Math.min(dtMs, 100) / 1000);
+    this.events.on('update', onUpdate);
+    this.events.once('shutdown', () => this.events.off('update', onUpdate));
 
     this.setHint(this.tt('light'));
     this.exposeDebug();
@@ -150,9 +152,9 @@ export default class SparklersScene extends ChoreScene {
 
     const ext = EXTERIOR_TINT.night;
     const f = paintField(this, g);
-    this.add.image(0, f.y0, f.key).setOrigin(0).setScale(1 / RES).setDepth(D.field).setTint(lerpColor(groundTint('night'), 0x56638e, 0.38));
+    this.add.image(0, f.y0, f.key).setOrigin(0).setScale(1 / BG_RES).setDepth(D.field).setTint(lerpColor(groundTint('night'), 0x56638e, 0.38));
     const y = paintYard(this, g);
-    this.add.image(0, y.y0, y.key).setOrigin(0).setScale(1 / RES).setDepth(D.yard).setTint(ext);
+    this.add.image(0, y.y0, y.key).setOrigin(0).setScale(1 / BG_RES).setDepth(D.yard).setTint(ext);
 
     // warm window + glow on the snow
     const w = g.window;
