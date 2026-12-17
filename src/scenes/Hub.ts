@@ -4,7 +4,7 @@ import { dayKey, phase as clockPhase } from '../core/clock';
 import { debug, markSceneReady } from '../core/debug';
 import { t } from '../core/i18n';
 import { uiRows } from '../core/layout';
-import { chores, choreKey, hubAssets, type ChoreDef } from '../core/registry';
+import { chores, choreKey, homeChores, hubAssets, type ChoreDef } from '../core/registry';
 import { store } from '../core/save';
 import { H } from '../core/style';
 import { fadeIn, fadeTo, pill } from '../core/ui';
@@ -81,7 +81,7 @@ export default class Hub extends Phaser.Scene {
     bullfinch(this, props.birdPost.x, props.birdPost.y, ph, yardDepth(L, L.fenceY));
 
     // ---- results of finished chores
-    const visible = chores.filter((c) => !c.debugOnly || debug.debug);
+    const visible = homeChores().filter((c) => !c.debugOnly || debug.debug);
     this.drawHubStates(L, visible);
     for (const def of visible) {
       try { def.hubDraw?.(this, L); } catch (e) { console.warn('[hub] hubDraw failed', def.id, e); }
