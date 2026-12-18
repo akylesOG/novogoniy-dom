@@ -2,12 +2,12 @@
 /**
  * Performance + offline probe for the PRODUCTION build (see docs/PERF.md for the baseline).
  *
- *   node scripts/perf.mjs [--no-build] [--only sizes,load,scenes,leak,offline] [--scenes hub,chore:sled]
+ *   node scripts/perf.mjs [--device android] [--weak] [--no-build] [--only sizes,load,scenes,leak,offline] [--scenes hub,chore:sled]
  *                         [--unminified] [--stacks] [--cpu 4] [--secs 5] [--runs 3] [--json out.json]
  *
  * - Builds into node_modules/.perf-dist (never touches dist/, so parallel `npm run build`s don't race).
  * - Serves it like GitHub Pages: under /novogoniy-dom/, gzip for text types, no gzip for woff2/png.
- * - Chromium, iPhone 15 viewport (393×852, DPR 3, touch). CPU throttled ×4 via CDP.
+ * - Chromium, iPhone 15 viewport (393×852, DPR 3, touch); --device android = Pixel 7. CPU throttled ×4 via CDP (--cpu 6).
  *   sizes   : raw + gzip bytes per file type, precache manifest size
  *   load    : cold load on "Slow 4G" (150 ms RTT, 1.6 Mbps) → time to first Start frame and to first Hub frame
  *   scenes  : per scene (?scene=): avg / p95 frame time over --secs, display objects, textures, texture MB
@@ -96,10 +96,19 @@ if (only.has('sizes')) {
 // ---------- browser ----------
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const { defaultBrowserType: _d, ...iphone } = devices['iPhone 15'];
-const ctxOpts = { ...iphone, viewport: { width: 393, height: 852 }, deviceScaleFactor: 3 };
+const { defaultBrowserType: _p, ...pixel } = devices['Pixel 7'];
+// --device android: Pixel 7 (412×839 @ 2.625, Android Chrome UA). --weak: also report 4 cores / 2 GB (a budget phone).
+const ANDROID = args.device === 'android';
+const WEAK = args.weak === 'true';
+const ctxOpts = ANDROID ? pixel : { ...iphone, viewport: { width: 393, height: 852 }, deviceScaleFactor: 3 };
+report.device = ANDROID ? `Pixel 7${WEAK ? ' (weak: 4 cores, 2 GB)' : ''}` : 'iPhone 15';
 
 async function newPage(ctx, { cpu = CPU, net = false } = {}) {
   const page = await ctx.newPage();
+  if (WEAK) await page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, 'hardwareConcurrency', { get: () => 4 });
+    Object.defineProperty(Navigator.prototype, 'deviceMemory', { get: () => 2 });
+  });
   // window.__readyAt[key] = ms since navigation when the scene called markSceneReady (includes texture baking)
   await page.addInitScript(() => {
     let v; window.__readyAt = {};
@@ -139,7 +148,7 @@ const objStats = (page) => page.evaluate(() => {
   const scenes = g.scene.getScenes(true);
   return { objects: scenes.reduce((s, sc) => s + count(sc.children.list), 0), canvas: `${g.canvas.width}x${g.canvas.height}`,
     css: `${Math.round(g.canvas.getBoundingClientRect().width)}x${Math.round(g.canvas.getBoundingClientRect().height)}`,
-    renderer: g.renderer.type === 2 ? 'webgl' : 'canvas' };
+    renderer: (g.renderer.type === 2 ? 'webgl' : 'canvas') + (g.config.antialiasGL ? '' : ' (no MSAA)') };
 });
 
 const frameStats = (page, secs) => page.evaluate((ms) => new Promise((done) => {

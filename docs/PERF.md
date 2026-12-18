@@ -110,3 +110,22 @@ resolution limit was added.
    it only if the frame time drops (headless can't measure this).
 6. Optional: iOS launch images (`apple-touch-startup-image`) per device size — without them iOS shows a blank
    screen in `background_color`-ish white for a moment on cold launch.
+
+## Android pass (2026-12-18)
+
+`node scripts/perf.mjs --device android [--weak] --cpu 6` = Pixel 7 emulation (412×839 @ 2.625, Android UA); `--weak` also
+reports 4 cores / 2 GB, which turns on `lowEnd` (src/core/device.ts) → `antialiasGL: false` (no WebGL multisampling).
+Same session, SwiftShader, relative numbers only (avg frame ms):
+
+| scene | iPhone 15, CPU ×4 | Pixel 7, CPU ×6 | Pixel 7 weak (no MSAA), CPU ×6 |
+|---|---|---|---|
+| hub | 204 | 206 | **134** |
+| start | 165 | 174 | **96** |
+| map | 238 | 233 | **146** |
+| radio | 86 | 87 | **58** |
+| chore:olivier | 73 | 75 | **43** |
+| chore:sled | 223 | 220 | **130** |
+
+Cold load (Slow 4G): iPhone ×4 → Start 5.9 s / Hub 6.5 s; Pixel 7 ×6 → Start 6.7 s / Hub 7.5 s. Backing store stays 720 × H on
+every device (Pixel 7: 720×1466 for 412×839 CSS ≈ 1.75 px/CSS px; iPhone unchanged at ≈ 1.83) — no further resolution cap.
+Also: Phaser's own sound manager is disabled (`audio.noAudio`) — the game never used it, but it opened a second AudioContext.

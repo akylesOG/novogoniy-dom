@@ -1,14 +1,19 @@
 import type { DayPhase } from './clock';
+import { isPhone } from './device';
 
 /**
  * Game resolution (portrait). Width is always 720. Height adapts to the phone's aspect ratio
- * (computed once at startup, 1100..1700) so the game fills the screen with no letterbox bars.
+ * (computed once at startup, 1100..1700) so the game fills the screen with no letterbox bars. Outside that range
+ * (tablets, desktop, very narrow foldables) the canvas is letterboxed over the CSS backdrop in index.html.
  * ALWAYS lay out vertically relative to H (e.g. H - 200, H * 0.6), never assume 1280.
  */
 export const W = 720;
 export const H = (() => {
   if (typeof window === 'undefined' || !window.innerWidth) return 1280;
-  const h = Math.round((W * window.innerHeight) / window.innerWidth);
+  let w = window.innerWidth, ih = window.innerHeight;
+  // A phone opened sideways shows the "turn your phone" overlay: size the game for the upright screen it will get.
+  if (w > ih && isPhone()) [w, ih] = [ih, w];
+  const h = Math.round((W * ih) / w);
   return Math.min(1700, Math.max(1100, h));
 })();
 

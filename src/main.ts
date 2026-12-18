@@ -7,8 +7,11 @@ import '@fontsource/comfortaa/700.css';
 import '@fontsource/marck-script/400.css';
 
 import './audio';
+import { wireBackButton } from './core/back';
 import { debug } from './core/debug';
-import { registerStrings } from './core/i18n';
+import { isPhone, lowEnd } from './core/device';
+import './core/install'; // catch Android's beforeinstallprompt as early as possible
+import { registerStrings, t } from './core/i18n';
 import { chores, choreKey } from './core/registry';
 import { H, W } from './core/style';
 import { registerPWA } from './pwa';
@@ -30,8 +33,13 @@ const game = new Phaser.Game({
   // One touch pointer: no chore uses two fingers, and every drag handler tracks a single finger — a second touch
   // (a palm, a curious sibling) must not end or hijack the first finger's drag. Extra touches are ignored.
   input: { activePointers: 1 },
-  render: { antialias: true, roundPixels: false },
+  // antialiasGL = WebGL multisampling: off on weaker Android phones (fill-rate); iPhones keep it. The backing store is
+  // 720 × H on every device (≈1.8 device px per CSS px on an iPhone), which already caps the pixel count.
+  render: { antialias: true, antialiasGL: !lowEnd, roundPixels: false },
   fps: { target: 60 },
+  // All sound goes through src/core/audio.ts. Phaser's own sound manager would open a second AudioContext and
+  // unlock it on every first touch (iOS caps contexts; Android keeps an idle audio stream awake) → off.
+  audio: { noAudio: true },
   scene: [Boot, ...others, ...chores.map((c) => c.scene)],
 });
 
@@ -78,5 +86,31 @@ function sceneHygieneOnExit(g: Phaser.Game): void {
   }
 }
 if (debug.debug) console.info('[debug] scenes:', game.scene.keys);
+
+wireBackButton(game);
+
+/** Phone held sideways (browser, or an iOS home-screen app — Android's installed app is locked to portrait). */
+function rotateOverlay(): void {
+  const el = document.getElementById('rotate');
+  if (!el) return;
+  let bootedSideways: boolean | null = null;
+  const update = () => {
+    const show = isPhone() && window.innerWidth > window.innerHeight;
+    if (show) el.querySelector('span')!.textContent = t('device.rotate');
+    document.body.classList.toggle('landscape-phone', show);
+    bootedSideways ??= show;
+    // H was guessed from the sideways screen (style.ts). Turned upright while still on the title screen (nothing to
+    // lose): reload once so the game is sized exactly to the upright browser window.
+    if (!show && bootedSideways) {
+      bootedSideways = false;
+      const at = (window as unknown as { __sceneReady?: string }).__sceneReady;
+      if (!debug.scene && (!at || at === 'start')) location.reload();
+    }
+  };
+  update();
+  window.addEventListener('resize', update);
+  window.addEventListener('orientationchange', update);
+}
+rotateOverlay();
 
 registerPWA();

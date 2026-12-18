@@ -24,7 +24,35 @@
         -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
         -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
       }
+      /* Letterbox backdrop (tablets, desktop, very narrow foldables): a soft night sky like the game's, never black. */
+      body { background: #1b2440 linear-gradient(180deg, #2a1f5c 0%, #1f2b52 45%, #1b2440 70%, #234c5c 100%) fixed; }
+      #backdrop { position: fixed; inset: 0; pointer-events: none; overflow: hidden; display: none; }
+      #backdrop::before, #backdrop::after { content: ''; position: absolute; left: 0; right: 0; top: -100vh; height: 200vh;
+        background-image: radial-gradient(circle, rgba(244,247,251,0.55) 0 2px, transparent 3px),
+          radial-gradient(circle, rgba(244,247,251,0.35) 0 1.5px, transparent 2.5px);
+        background-size: 190px 190px, 120px 120px; background-position: 0 0, 60px 70px;
+        will-change: transform; animation: snowfall 26s linear infinite; }
+      #backdrop::after { background-size: 260px 260px, 330px 330px; background-position: 90px 40px, 10px 150px; opacity: 0.6;
+        animation-duration: 40s; filter: blur(1px); }
+      @keyframes snowfall { to { transform: translateY(100vh); } }
+      /* only where the canvas leaves bars (wider than 720:1100 or narrower than 720:1700) */
+      @media (min-aspect-ratio: 720/1090), (max-aspect-ratio: 720/1715) { #backdrop { display: block; } }
+      @media (prefers-reduced-motion: reduce) { #backdrop::before, #backdrop::after { animation: none; } }
       #game { position: fixed; inset: 0; }
+      /* Phone held sideways: friendly overlay instead of a tiny game (src/main.ts toggles the class). */
+      #rotate { display: none; position: fixed; inset: 0; z-index: 10; align-items: center; justify-content: center;
+        flex-direction: column; gap: 18px; color: #f4f7fb; font: 700 22px Nunito, system-ui, sans-serif; text-align: center;
+        background: linear-gradient(180deg, #2a1f5c, #1b2440 60%, #234c5c); }
+      #rotate b { font-size: 64px; line-height: 1; animation: turn 2.4s ease-in-out infinite; }
+      @keyframes turn { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+      body.landscape-phone #rotate { display: flex; }
+      body.landscape-phone #game { visibility: hidden; }
+      /* «Нажми ещё раз, чтобы выйти» (src/core/back.ts) */
+      #ny-toast { position: fixed; left: 50%; bottom: calc(var(--sab) + 18%); transform: translate(-50%, 12px); z-index: 11;
+        width: max-content; max-width: 86vw; box-sizing: border-box; padding: 12px 22px; border-radius: 999px; background: rgba(29,35,51,0.82); color: #f4f7fb;
+        font: 700 16px Nunito, system-ui, sans-serif; text-align: center; opacity: 0; pointer-events: none;
+        transition: opacity 0.25s, transform 0.25s; }
+      #ny-toast.show { opacity: 1; transform: translate(-50%, 0); }
       #game canvas { touch-action: none; display: block; -webkit-touch-callout: none; }
       #safe-probe { position: fixed; visibility: hidden; pointer-events: none;
         padding: var(--sat) var(--sar) var(--sab) var(--sal); }
@@ -37,7 +65,9 @@
   <body>
     <div id="boot-dot"></div>
     <div id="safe-probe"></div>
+    <div id="backdrop"></div>
     <div id="game"></div>
+    <div id="rotate"><b>↻</b><span>Поверни телефон</span></div>
     <script>
       // iOS ignores user-scalable=no for pinch; block Safari's gesture events and double-tap zoom.
       for (const t of ['gesturestart', 'gesturechange', 'gestureend', 'dblclick']) document.addEventListener(t, (e) => e.preventDefault(), { passive: false });
