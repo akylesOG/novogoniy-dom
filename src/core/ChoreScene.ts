@@ -4,7 +4,7 @@ import { markSceneReady } from './debug';
 import { scoped, t } from './i18n';
 import { Juice } from './juice';
 import { uiRows } from './layout';
-import { choreById, choreKey } from './registry';
+import { choreById, choreKey, isPlace } from './registry';
 import { store } from './save';
 import type { ChoreResult, StarCount } from './stars';
 import { FOCAL, FONT_UI, H, W, hex } from './style';
@@ -111,7 +111,7 @@ export abstract class ChoreScene extends Phaser.Scene {
     this.backPill?.setDepth(3002); // ← still leaves while the card is up (the shade blocks everything else)
     this.tweens.add({ targets: shade, fillAlpha: 0.35, duration: 300 });
     const card = this.add.container(cx, cy + 40).setDepth(3001).setAlpha(0);
-    card.add(panel(this, 0, 0, 560, 460));
+    card.add(panel(this, 0, 0, 560, 460, 0.94));
     card.add(title(this, 0, -150, t('complete.title'), 72));
     card.add(label(this, 0, -80, this.tt('title'), 30));
     for (let i = 0; i < 3; i++) {
@@ -131,7 +131,10 @@ export abstract class ChoreScene extends Phaser.Scene {
     this.tweens.add({ targets: card, alpha: 1, y: cy, duration: 420, ease: 'Back.easeOut' });
   }
 
+  /** Back home — or, for a chore at a village place (room 'pond' | 'forest' | 'fair'), back to the village map. */
   protected exitToHub(): void {
-    fadeTo(this, 'hub');
+    const room = choreById(this.choreId)?.room;
+    if (room && isPlace(room) && this.scene.manager.keys['map']) fadeTo(this, 'map', { at: room });
+    else fadeTo(this, 'hub');
   }
 }
