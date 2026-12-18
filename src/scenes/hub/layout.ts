@@ -64,6 +64,8 @@ export function hubLayout(h: number = GAME_H): HubLayout {
     shuba: c(292, F - 104, 76, 72),
     table: c(257, F - 42, 128, 60),
     mandarins: c(184, F - 246, 84, 64),
+    pryaniki: c(134, F - 158, 76, 72), // upper stove (baking); decorated cookies hang in the kitchen window
+    pelmeni: c(134, F - 68, 76, 60),   // stove mouth / hearth shelf (шесток), where the plate sits
     _example: c(138, F - 150, 84, 84), // debug-only reference chore: on the stove
     // tree room
     tree: c(503, F - 112, 104, 210),
