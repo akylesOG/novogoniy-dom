@@ -6,22 +6,27 @@ import { uiRows } from '../core/layout';
 import { EASE, FOCAL, FONT_UI, H, W, hex, lerpColor } from '../core/style';
 import { fadeIn, fadeTo, pill, title, type Pill } from '../core/ui';
 import { RADIOLA, RH, RW, drawArm, makeRadioTextures } from '../radio/art';
-import { radio, type RadioEvent } from '../radio/player';
-import type { Track } from '../radio/store';
-import { songCount, tt } from '../radio/strings';
+import type { BuiltinTrack } from '../radio/builtin';
+import { isBuiltin, radio, type RadioEvent, type RadioTrack } from '../radio/player';
+import { emptyText, songCount, tt } from '../radio/strings';
 import { rrect, shade, type G } from './hub/paint';
 
 /**
- * RADIO — a cozy close-up of the радиола: the player's own songs as a playlist.
+ * RADIO — a cozy close-up of the радиола: built-in New Year melodies + the player's own songs as one playlist.
  *   - spinning record, tone arm that swings in (and creeps inward with the song), warm dial with a pointer that
  *     follows the song, a little VU needle, notes floating up while it plays
  *   - prev / play-pause / next, shuffle, volume (or a hint on iPhone, where only the side buttons work)
- *   - scrollable playlist: tap = play; «Править» shows ↑ ↓ ✕; long-press = remove (with confirm)
- *   - «＋ Добавить песни» opens the iOS Files picker (a hidden <input type=file>, clicked inside the tap)
+ *   - scrollable playlist in two sections, «Новогодние мелодии» (built in: can be hidden, never deleted) and
+ *     «Мои песни»: tap = play; «Править» shows Скрыть/Показать for melodies and ↑ ↓ ✕ for own songs;
+ *     long-press on an own song = remove (with confirm). «Настраиваю…» on the record while a melody renders.
+ *   - «＋ Добавить песни» opens the file picker (iOS Files / Android Downloads; a hidden <input type=file>, clicked
+ *     inside the tap)
  * Music keeps playing when leaving (the player lives in src/radio/player.ts, not in this scene).
  */
 
 const ROW_H = 92;
+const HEAD_H = 64;
+const HINT_H = 118;
 const LIST_X0 = 36, LIST_X1 = W - 36;
 const FILE_INPUT_ID = 'radio-file';
 
@@ -31,7 +36,8 @@ interface Lo {
   listTop: number; listBottom: number; bottomY: number;
 }
 
-interface Row { track: Track; c: Phaser.GameObjects.Container; y: number }
+/** A list item: a song row, a section heading or the "add your songs" hint. y = top within the list. */
+interface Row { track?: RadioTrack; c: Phaser.GameObjects.Container; y: number; h: number; mineIdx?: number }
 
 interface IconBtn { c: Phaser.GameObjects.Container; bg: G; icon: G; r: number }
 
@@ -78,6 +84,7 @@ export default class Radio extends Phaser.Scene {
   private playBtn!: IconBtn;
   private shuffleBtn!: Pill;
   private nowText!: Phaser.GameObjects.Text;
+  private tuneText!: Phaser.GameObjects.Text;
   private artistText!: Phaser.GameObjects.Text;
   private controls: Phaser.GameObjects.Container[] = [];
   private list!: Phaser.GameObjects.Container;
@@ -129,6 +136,12 @@ export default class Radio extends Phaser.Scene {
 
     // ---- the радиола
     this.buildRadiola();
+    // «Настраиваю…» on the record while a built-in melody is being rendered
+    const [tcx, tcy] = this.P(RADIOLA.record.x, RADIOLA.record.y);
+    this.tuneText = this.add.text(tcx, tcy, tt('preparing'), {
+      fontFamily: FONT_UI, fontSize: '26px', fontStyle: 'bold', color: hex(FOCAL.cream), backgroundColor: 'rgba(40,24,30,0.72)', padding: { x: 14, y: 6 },
+    }).setOrigin(0.5).setDepth(1610).setVisible(false);
+    this.tweens.add({ targets: this.tuneText, alpha: { from: 1, to: 0.55 }, duration: 700, yoyo: true, repeat: -1, ease: EASE.soft });
 
     // ---- top bar
     pill(this, rows.left + 46, Lo.topY, '', () => this.leave(), { icon: '←', width: 92 });
@@ -158,6 +171,7 @@ export default class Radio extends Phaser.Scene {
 
     this.refresh(true);
     this.ensureCurrentVisible();
+    radio.warm();
     if (!radio.loaded) void radio.ready.then(() => { if (this.sys.isActive()) { this.refresh(true); this.ensureCurrentVisible(); } });
     markSceneReady('radio');
   }
@@ -378,7 +392,7 @@ export default class Radio extends Phaser.Scene {
     const g = this.playBtn.icon;
     g.clear();
     g.fillStyle(FOCAL.cream, 1);
-    if (radio.playing) {
+    if (radio.playing || radio.preparing) {
       g.fillRoundedRect(-17, -20, 12, 40, 4);
       g.fillRoundedRect(5, -20, 12, 40, 4);
     } else {
@@ -415,10 +429,12 @@ export default class Radio extends Phaser.Scene {
   private refresh(rebuild = false): void {
     const cur = radio.current;
     const has = radio.tracks.length > 0;
+    const editable = has || radio.builtins.length > 0;
     if (cur) {
       this.fit(this.nowText, cur.title, 640);
       this.fit(this.artistText, cur.artist ?? '', 600);
-      if (!radio.playing) this.artistText.setText(cur.artist ? `${this.artistText.text}  ·  ${tt('paused')}` : tt('paused'));
+      if (radio.preparing) this.artistText.setText(tt('preparing'));
+      else if (!radio.playing) this.artistText.setText(cur.artist ? `${this.artistText.text}  ·  ${tt('paused')}` : tt('paused'));
     } else {
       this.nowText.setText(radio.loaded ? '' : '…');
       this.artistText.setText('');
@@ -427,11 +443,12 @@ export default class Radio extends Phaser.Scene {
     this.drawShuffle();
     for (const c of this.controls) c.setAlpha(has ? 1 : 0.45);
     this.playBtn.c.setAlpha(1);
-    this.editPill.setVisible(has);
-    if (!has && this.editMode) this.editMode = false;
+    this.tuneText.setVisible(radio.preparing);
+    this.editPill.setVisible(editable);
+    if (!editable && this.editMode) this.editMode = false;
     this.editPill.setLabel(tt(this.editMode ? 'done' : 'edit'));
     if (!this.importing) {
-      this.addPill.setPosition(has ? W / 2 - 80 : W / 2, this.Lo.bottomY);
+      this.addPill.setPosition(editable ? W / 2 - 80 : W / 2, this.Lo.bottomY);
     }
     const lit = radio.playing;
     this.tweens.add({ targets: this.dialLit, alpha: lit ? 1 : 0.25, duration: 500 });
@@ -461,14 +478,15 @@ export default class Radio extends Phaser.Scene {
     this.emptyBox = undefined;
     const Lo = this.Lo;
     const viewH = Lo.listBottom - Lo.listTop;
-    if (!radio.tracks.length) {
+    const shownBuiltins = radio.builtins.filter((b) => this.editMode || !radio.isHidden(b));
+    if (!shownBuiltins.length && !radio.mine.length) {
       this.maxScroll = 0;
       this.scrollY = 0;
       this.applyScroll();
       if (!radio.loaded) return;
       const cy = (Lo.listTop + Lo.listBottom) / 2;
       const box = this.add.container(W / 2, cy).setDepth(1001);
-      const txt = this.add.text(0, 14, tt('empty'), {
+      const txt = this.add.text(0, 14, emptyText(false), {
         fontFamily: FONT_UI, fontSize: viewH < 300 ? '24px' : '27px', color: hex(FOCAL.snow), align: 'center', wordWrap: { width: 560 }, lineSpacing: 6,
       }).setOrigin(0.5);
       const note = this.add.image(0, -txt.height / 2 - 26, 'radio.note').setTint(FOCAL.gold).setScale(0.9);
@@ -477,59 +495,104 @@ export default class Radio extends Phaser.Scene {
       this.emptyBox = box;
       return;
     }
+    let y = 0;
     const curId = radio.current?.id;
-    radio.tracks.forEach((tr, i) => {
-      const y = i * ROW_H + ROW_H / 2;
+    if (shownBuiltins.length) {
+      y = this.heading(y, tt('builtinSection'));
+      shownBuiltins.forEach((tr, i) => { y = this.songRow(y, tr, i, curId); });
+    }
+    y = this.heading(y, tt('mineSection'));
+    if (radio.mine.length) radio.mine.forEach((tr, i) => { y = this.songRow(y, tr, i, curId); });
+    else if (radio.loaded) {
       const c = this.add.container(0, y);
-      const isCur = tr.id === curId;
-      const bg = this.add.graphics();
-      if (isCur) bg.fillStyle(FOCAL.gold, 0.22).fillRoundedRect(LIST_X0, -ROW_H / 2 + 6, LIST_X1 - LIST_X0, ROW_H - 12, 22);
-      else if (i % 2) bg.fillStyle(0xffffff, 0.04).fillRoundedRect(LIST_X0, -ROW_H / 2 + 6, LIST_X1 - LIST_X0, ROW_H - 12, 22);
-      c.add(bg);
-      if (isCur) {
-        const n = this.add.image(LIST_X0 + 36, 0, 'radio.note').setTint(FOCAL.gold).setScale(0.62);
-        if (radio.playing) this.tweens.add({ targets: n, y: -5, angle: 10, duration: 420, yoyo: true, repeat: -1, ease: EASE.soft });
-        c.add(n);
-      } else {
-        c.add(this.add.text(LIST_X0 + 36, 0, String(i + 1), { fontFamily: FONT_UI, fontSize: '22px', fontStyle: 'bold', color: hex(FOCAL.snow) }).setOrigin(0.5).setAlpha(0.45));
-      }
-      const maxW = (this.editMode ? 470 : LIST_X1 - 24) - (LIST_X0 + 72);
-      const titleT = this.add.text(LIST_X0 + 72, tr.artist ? -14 : 0, '', {
-        fontFamily: FONT_UI, fontSize: '27px', fontStyle: 'bold', color: hex(isCur ? FOCAL.gold : FOCAL.snow),
-      }).setOrigin(0, 0.5);
-      this.fit(titleT, tr.title, maxW);
-      c.add(titleT);
-      if (tr.artist) {
-        const a = this.add.text(LIST_X0 + 72, 18, '', { fontFamily: FONT_UI, fontSize: '21px', color: hex(FOCAL.cream) }).setOrigin(0, 0.5).setAlpha(0.7);
-        this.fit(a, tr.artist, maxW);
-        c.add(a);
-      }
-      if (this.editMode) {
-        const btn = (x: number, glyph: string, fill: number, alpha: number, enabled: boolean) => {
-          const g = this.add.graphics();
-          g.fillStyle(fill, alpha).fillCircle(x, 0, 28);
-          const tx = this.add.text(x, 0, glyph, { fontFamily: FONT_UI, fontSize: '28px', fontStyle: 'bold', color: hex(FOCAL.snow) }).setOrigin(0.5);
-          if (!enabled) { g.setAlpha(0.3); tx.setAlpha(0.3); }
-          c.add([g, tx]);
-        };
-        btn(514, '↑', FOCAL.ink, 0.7, i > 0);
-        btn(590, '↓', FOCAL.ink, 0.7, i < radio.tracks.length - 1);
-        btn(LIST_X1 - 32, '✕', FOCAL.ornamentRed, 0.8, true);
-      }
+      const t = this.add.text(W / 2, HINT_H / 2, emptyText(true), {
+        fontFamily: FONT_UI, fontSize: '23px', color: hex(FOCAL.cream), align: 'center', wordWrap: { width: LIST_X1 - LIST_X0 - 60 }, lineSpacing: 4,
+      }).setOrigin(0.5).setAlpha(0.8);
+      c.add(t);
       this.list.add(c);
-      this.rows.push({ track: tr, c, y });
-    });
-    this.maxScroll = Math.max(0, radio.tracks.length * ROW_H - viewH + 8);
+      this.rows.push({ c, y, h: HINT_H });
+      y += HINT_H;
+    }
+    this.maxScroll = Math.max(0, y - viewH + 8);
     this.scrollY = Phaser.Math.Clamp(this.scrollY, 0, this.maxScroll);
     this.applyScroll();
   }
 
+  private heading(y: number, label: string): number {
+    const c = this.add.container(0, y);
+    const t = this.add.text(LIST_X0 + 18, HEAD_H / 2 + 6, label.toUpperCase(), {
+      fontFamily: FONT_UI, fontSize: '21px', fontStyle: 'bold', color: hex(FOCAL.gold),
+    }).setOrigin(0, 0.5).setAlpha(0.9);
+    const line = this.add.graphics();
+    line.fillStyle(FOCAL.gold, 0.28).fillRect(t.x + t.width + 16, HEAD_H / 2 + 6, Math.max(0, LIST_X1 - 18 - (t.x + t.width + 16)), 2);
+    c.add([t, line]);
+    this.list.add(c);
+    this.rows.push({ c, y, h: HEAD_H });
+    return y + HEAD_H;
+  }
+
+  private songRow(y: number, tr: RadioTrack, i: number, curId: string | undefined): number {
+    const c = this.add.container(0, y + ROW_H / 2);
+    const isCur = tr.id === curId;
+    const bt = isBuiltin(tr) ? tr : null;
+    const hidden = !!bt && radio.isHidden(bt);
+    const bg = this.add.graphics();
+    if (isCur) bg.fillStyle(FOCAL.gold, 0.22).fillRoundedRect(LIST_X0, -ROW_H / 2 + 6, LIST_X1 - LIST_X0, ROW_H - 12, 22);
+    else if (i % 2) bg.fillStyle(0xffffff, 0.04).fillRoundedRect(LIST_X0, -ROW_H / 2 + 6, LIST_X1 - LIST_X0, ROW_H - 12, 22);
+    c.add(bg);
+    if (isCur) {
+      const n = this.add.image(LIST_X0 + 36, 0, 'radio.note').setTint(FOCAL.gold).setScale(0.62);
+      if (radio.playing || radio.preparing) this.tweens.add({ targets: n, y: -5, angle: 10, duration: radio.preparing ? 900 : 420, yoyo: true, repeat: -1, ease: EASE.soft });
+      c.add(n);
+    } else if (bt) {
+      // a little star for the built-in melodies
+      c.add(this.add.text(LIST_X0 + 36, 0, '✦', { fontFamily: FONT_UI, fontSize: '22px', color: hex(FOCAL.gold) }).setOrigin(0.5).setAlpha(0.55));
+    } else {
+      c.add(this.add.text(LIST_X0 + 36, 0, String(i + 1), { fontFamily: FONT_UI, fontSize: '22px', fontStyle: 'bold', color: hex(FOCAL.snow) }).setOrigin(0.5).setAlpha(0.45));
+    }
+    const maxW = (this.editMode ? (bt ? 450 : 470) : LIST_X1 - 24) - (LIST_X0 + 72);
+    const artist = hidden ? `${tr.artist ?? ''}  ·  ${tt('hiddenTag')}` : tr.artist;
+    const titleT = this.add.text(LIST_X0 + 72, artist ? -14 : 0, '', {
+      fontFamily: FONT_UI, fontSize: '27px', fontStyle: 'bold', color: hex(isCur ? FOCAL.gold : FOCAL.snow),
+    }).setOrigin(0, 0.5);
+    this.fit(titleT, tr.title, maxW);
+    c.add(titleT);
+    if (artist) {
+      const a = this.add.text(LIST_X0 + 72, 18, '', { fontFamily: FONT_UI, fontSize: '21px', color: hex(FOCAL.cream) }).setOrigin(0, 0.5).setAlpha(0.7);
+      this.fit(a, artist, maxW);
+      c.add(a);
+    }
+    if (hidden) { titleT.setAlpha(0.45); }
+    if (this.editMode && bt) {
+      // Скрыть / Показать
+      const w = 150, x = LIST_X1 - 14 - w / 2;
+      const g = this.add.graphics();
+      g.fillStyle(hidden ? FOCAL.gold : FOCAL.ink, hidden ? 0.85 : 0.7).fillRoundedRect(x - w / 2, -26, w, 52, 26);
+      const tx = this.add.text(x, 0, tt(hidden ? 'show' : 'hide'), { fontFamily: FONT_UI, fontSize: '23px', fontStyle: 'bold', color: hex(hidden ? FOCAL.ink : FOCAL.snow) }).setOrigin(0.5);
+      c.add([g, tx]);
+    } else if (this.editMode) {
+      const btn = (x: number, glyph: string, fill: number, alpha: number, enabled: boolean) => {
+        const g = this.add.graphics();
+        g.fillStyle(fill, alpha).fillCircle(x, 0, 28);
+        const tx = this.add.text(x, 0, glyph, { fontFamily: FONT_UI, fontSize: '28px', fontStyle: 'bold', color: hex(FOCAL.snow) }).setOrigin(0.5);
+        if (!enabled) { g.setAlpha(0.3); tx.setAlpha(0.3); }
+        c.add([g, tx]);
+      };
+      btn(514, '↑', FOCAL.ink, 0.7, i > 0);
+      btn(590, '↓', FOCAL.ink, 0.7, i < radio.mine.length - 1);
+      btn(LIST_X1 - 32, '✕', FOCAL.ornamentRed, 0.8, true);
+    }
+    this.list.add(c);
+    this.rows.push({ track: tr, c, y, h: ROW_H, mineIdx: bt ? undefined : i });
+    return y + ROW_H;
+  }
+
   private ensureCurrentVisible(): void {
-    const i = radio.tracks.findIndex((t) => t.id === radio.current?.id);
-    if (i < 0) return;
+    const row = this.rows.find((r) => r.track && r.track.id === radio.current?.id);
+    if (!row) return;
     const viewH = this.Lo.listBottom - this.Lo.listTop;
-    const top = i * ROW_H, bottom = top + ROW_H;
-    if (top < this.scrollY) this.scrollY = top;
+    const top = row.y, bottom = top + row.h;
+    if (top < this.scrollY) this.scrollY = Math.max(0, top - HEAD_H);
     else if (bottom > this.scrollY + viewH) this.scrollY = Math.min(this.maxScroll, bottom - viewH + 8);
     this.applyScroll();
   }
@@ -538,16 +601,18 @@ export default class Radio extends Phaser.Scene {
     this.list.y = Math.round(this.Lo.listTop - this.scrollY);
     // rows far outside the window are hidden (cheaper; the covers hide partial ones)
     const top = this.scrollY - ROW_H, bottom = this.scrollY + (this.Lo.listBottom - this.Lo.listTop) + ROW_H;
-    for (const r of this.rows) r.c.setVisible(r.y > top && r.y < bottom);
+    for (const r of this.rows) r.c.setVisible(r.y + r.h > top && r.y < bottom);
   }
 
   private inList(p: Phaser.Input.Pointer): boolean {
     return p.y >= this.Lo.listTop && p.y <= this.Lo.listBottom && p.x >= LIST_X0 - 12 && p.x <= LIST_X1 + 12;
   }
 
+  /** The song row under screen y (headings and the hint don't count). */
   private rowAt(y: number): Row | undefined {
-    const i = Math.floor((y - this.Lo.listTop + this.scrollY) / ROW_H);
-    return this.rows[i];
+    const ly = y - this.Lo.listTop + this.scrollY;
+    const r = this.rows.find((x) => ly >= x.y && ly < x.y + x.h);
+    return r?.track ? r : undefined;
   }
 
   private wireScrolling(): void {
@@ -555,11 +620,12 @@ export default class Radio extends Phaser.Scene {
       if (!this.inList(p) || this.leaving()) return;
       this.vel = 0;
       const row = this.rowAt(p.y);
-      const long = row && !this.editMode ? this.time.delayedCall(650, () => {
+      const own = row?.track && !isBuiltin(row.track) ? row.track : undefined;
+      const long = own && !this.editMode ? this.time.delayedCall(650, () => {
         if (!this.drag || this.drag.moved) return;
         this.drag.fired = true;
         audio.play('pop', { volume: 0.5 });
-        this.askRemove(row.track);
+        this.askRemove(own);
       }) : undefined;
       this.drag = { startY: p.y, startScroll: this.scrollY, moved: false, lastY: p.y, lastT: this.time.now, long };
     });
@@ -595,20 +661,29 @@ export default class Radio extends Phaser.Scene {
   }
 
   private onRowTap(row: Row, x: number): void {
-    const id = row.track.id;
-    if (this.editMode) {
+    const tr = row.track;
+    if (!tr) return;
+    const id = tr.id;
+    if (this.editMode && isBuiltin(tr)) {
+      if (x >= LIST_X1 - 180) { audio.play('tap'); this.toggleHidden(tr); return; }
+      if (radio.isHidden(tr)) return; // a hidden melody doesn't play: show it first
+    } else if (this.editMode) {
       if (x > 480 && x < 552) { audio.play('tap'); void radio.move(id, -1); return; }
       if (x >= 552 && x < 628) { audio.play('tap'); void radio.move(id, 1); return; }
-      if (x >= 628) { audio.play('tap'); this.askRemove(row.track); return; }
+      if (x >= 628) { audio.play('tap'); this.askRemove(tr); return; }
     }
     audio.play('tap');
     this.tweens.add({ targets: row.c, scale: { from: 0.98, to: 1 }, duration: 200 });
     // gesture-safe: plays synchronously inside this tap
-    if (radio.current?.id === id && radio.playing) return;
+    if (radio.current?.id === id && (radio.playing || radio.preparing)) return;
     radio.playId(id);
   }
 
-  private askRemove(tr: Track): void {
+  private toggleHidden(tr: BuiltinTrack): void {
+    radio.setHidden(tr, !radio.isHidden(tr));
+  }
+
+  private askRemove(tr: RadioTrack): void {
     // let the tap sound / pop finish before the system dialog freezes the page
     this.time.delayedCall(60, () => {
       if (!window.confirm(tt('removeAsk', { title: tr.title }))) return;
@@ -635,7 +710,7 @@ export default class Radio extends Phaser.Scene {
     }
     // ---- record, arm, dial, VU
     const playing = radio.playing;
-    this.spin = Phaser.Math.Linear(this.spin, playing ? 0.2 : 0, Math.min(1, dt / 400));
+    this.spin = Phaser.Math.Linear(this.spin, playing ? 0.2 : radio.preparing ? 0.05 : 0, Math.min(1, dt / 400));
     if (this.spin > 0.001) this.record.angle += this.spin * dt;
     const armTarget = playing || (radio.on && radio.tracks.length) ? armAngleFor(116 - 52 * radio.progress) : ARM_REST;
     if (Math.abs(armTarget - this.armDeg) > 0.05) {
@@ -660,7 +735,8 @@ export default class Radio extends Phaser.Scene {
       el = document.createElement('input');
       el.type = 'file';
       el.id = FILE_INPUT_ID;
-      el.accept = 'audio/*,.m4a,.mp3,.aac,.wav';
+      // Android pickers filter by this list: include the formats Chrome plays there (ogg / opus / flac)
+      el.accept = 'audio/*,.m4a,.mp3,.aac,.wav,.ogg,.oga,.opus,.flac';
       el.multiple = true;
       el.tabIndex = -1;
       el.setAttribute('aria-hidden', 'true');
@@ -707,15 +783,15 @@ export default class Radio extends Phaser.Scene {
     if (res.failed) parts.push(tt('failed', { n: res.failed }));
     if (res.added.length) {
       audio.play('success', { volume: 0.6 });
-      parts.push(songCount(radio.tracks.length));
+      parts.push(songCount(radio.mine.length));
     }
     if (!res.quota) this.toast(res.added.length ? parts.join(' · ') : [tt('nothingAdded'), ...parts].join(' · '), 4200);
     this.refresh(true);
     if (res.added.length) {
       // show the first new song
-      const i = radio.tracks.findIndex((t) => t.id === res.added[0].id);
+      const row = this.rows.find((r) => r.track?.id === res.added[0].id);
       const viewH = this.Lo.listBottom - this.Lo.listTop;
-      if (i >= 0 && (i + 1) * ROW_H > this.scrollY + viewH) this.scrollY = Math.min(this.maxScroll, (i + 1) * ROW_H - viewH + 8);
+      if (row && row.y + row.h > this.scrollY + viewH) this.scrollY = Math.min(this.maxScroll, row.y + row.h - viewH + 8);
       this.applyScroll();
     }
   }

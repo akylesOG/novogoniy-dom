@@ -1,6 +1,9 @@
-// Radio (радиола) e2e: add songs through the file picker, play, next, shuffle, reload → songs persist and the radio
-// resumes on the first tap, built-in music stays silent while the radio plays, back to the hub → still playing,
-// remove a song, pause → built-in music returns.
+// Radio (радиола) e2e: fresh install → the built-in melodies are listed → ▶ plays the first one (rendered to a WAV
+// on the phone, or live while it renders) → the WAV lands in the song cache → next melody → hide / show a melody.
+// Then the player's own songs: add through the file picker, play, next, auto-advance into the melodies (cached WAV),
+// shuffle, reload → songs persist, the cached melody loads from the cache and the radio resumes on the first tap,
+// built-in game music stays silent while the radio plays, back to the hub → still playing, remove a song, pause →
+// game music returns.
 //
 //   node scripts/e2e/radio.mjs [--shots] [--safari] [--m4a /path/to/song.m4a]
 //
@@ -35,11 +38,11 @@ const songC = wav(join(dir, 'Snow Choir - Midnight Bells.wav'), 120, 392);
 const notAudio = join(dir, 'notes.txt');
 writeFileSync(notAudio, 'not a song');
 
-/** Poll (from node) until the radio holds at least n songs. */
+/** Poll (from node) until the radio holds at least n of the player's own songs. */
 async function waitTracks(g, n, timeout = 15000) {
   const t0 = Date.now();
   for (;;) {
-    const k = await g.eval(async () => { const { radio } = await import('/src/radio/player.ts'); await radio.ready; return radio.tracks.length; });
+    const k = await g.eval(async () => { const { radio } = await import('/src/radio/player.ts'); await radio.ready; return radio.mine.length; });
     if (k >= n) return k;
     if (Date.now() - t0 > timeout) throw new Error(`timed out waiting for ${n} songs (have ${k})`);
     await g.wait(250);
@@ -60,11 +63,28 @@ try {
     await radio.ready;
     const el = radio.element;
     return {
-      n: radio.tracks.length, titles: radio.tracks.map((t) => [t.title, t.artist ?? null]), cur: radio.current?.title ?? null,
-      playing: radio.playing, on: radio.on, shuffle: radio.shuffle, t: el?.currentTime ?? 0, src: el?.src ?? '',
+      n: radio.mine.length, all: radio.tracks.length, titles: radio.mine.map((t) => [t.title, t.artist ?? null]), cur: radio.current?.title ?? null,
+      curId: radio.current?.id ?? null, builtin: !!radio.current?.builtin,
+      playing: radio.playing, preparing: radio.preparing, live: radio.isLive, on: radio.on, shuffle: radio.shuffle, t: el?.currentTime ?? 0, src: el?.src ?? '',
       yielded: audio.musicYielded, musicGain: audio.musicBus?.gain.value ?? null, ctx: audio.state,
+      renders: (window.__radioRenders ?? []).map((r) => ({ ...r })),
     };
   });
+  /** Poll until cond(state) holds (or time out → last state). */
+  const until = async (cond, timeout = 15000, step = 250) => {
+    const t0 = Date.now();
+    for (;;) { const st = await R(); if (cond(st) || Date.now() - t0 > timeout) return st; await g.wait(step); }
+  };
+  const cached = () => g.eval(async () => (await import('/src/radio/songcache.ts')).cachedSongs());
+  /** Screen y of the first list row matching pred (scrolls it into view). */
+  const rowY = (pred) => g.eval((src) => {
+    const sc = window.__game.scene.getScene('radio');
+    const f = new Function('r', 'return (' + src + ')(r)');
+    const r = sc.rows.find((x) => x.track && f(x));
+    if (!r) return null;
+    sc.scrollY = Math.min(sc.maxScroll, Math.max(0, r.y - 10)); sc.vel = 0; sc.applyScroll();
+    return sc.Lo.listTop - sc.scrollY + r.y + r.h / 2;
+  }, pred.toString());
   const Lo = () => g.eval(() => {
     const sc = window.__game.scene.getScene('radio');
     return { ...sc.Lo, H: window.__game.scale.height };
@@ -72,7 +92,61 @@ try {
   let L = await Lo();
   if (SHOTS) await g.shot(`radio-empty${sfx}_1200_ru`);
   let s = await R();
-  ok(s.n === 0, 'starts with no songs');
+  ok(s.n === 0, 'starts with none of the player\'s own songs');
+  ok(s.all === 8 && s.builtin, `the 8 built-in melodies are listed (${s.all}), current "${s.cur}"`);
+  const headings = await g.eval(() => window.__game.scene.getScene('radio').list.list.flatMap((c) => c.list ?? []).filter((o) => o.type === 'Text').map((o) => o.text));
+  ok(headings.includes('НОВОГОДНИЕ МЕЛОДИИ') && headings.includes('МОИ ПЕСНИ'), 'two sections: «Новогодние мелодии» + «Мои песни»');
+
+  // ---------------------------------------------------------------- fresh install: first ▶ plays a melody
+  const firstId = s.curId;
+  await g.tap(360, L.ctrlY);
+  await g.wait(150);
+  s = await R();
+  ok(s.on && (s.preparing || s.playing), `first tap on ▶ → preparing/playing (preparing=${s.preparing}, playing=${s.playing})`);
+  if (SHOTS && s.preparing) await g.page.screenshot({ path: 'tests/shots/e2e/radio-preparing_1200_ru.png' });
+  s = await until((x) => x.playing, 12000);
+  ok(s.playing, `the melody plays (${s.live ? 'live while rendering' : 'from its WAV'}, t=${s.t.toFixed(2)})`);
+  s = await until((x) => x.renders.some((r) => r.id === firstId.slice(2) && r.from === 'render'), 90000, 500);
+  const r1 = s.renders.find((r) => r.id === firstId.slice(2) && r.from === 'render');
+  ok(!!r1, `rendered to a WAV: ${JSON.stringify(r1)}`);
+  let c = await cached();
+  ok(c.some((x) => x.id === firstId.slice(2) && x.size > 1e6), `WAV in the song cache (${c.map((x) => `${x.id} ${(x.size / 1e6).toFixed(1)} MB`).join(', ')})`);
+  if (!s.live) ok(s.src.startsWith('blob:') && s.t > 0.3, `element plays the WAV (t=${s.t.toFixed(2)})`);
+  ok(s.yielded && s.musicGain !== null && s.musicGain < 0.05, `game music silent while a melody plays (gain=${s.musicGain?.toFixed(3)})`);
+  if (SHOTS) await g.shot(`radio-melody${sfx}_1200_ru`);
+
+  // next melody (prefetched in the background) → plays; its WAV is cached too
+  await g.tap(360 + 150, L.ctrlY);
+  s = await until((x) => x.playing && x.curId !== firstId, 15000);
+  ok(s.playing && s.curId !== firstId && s.builtin, `next → "${s.cur}" playing (${s.live ? 'live' : 'WAV'})`);
+  const secondId = s.curId;
+  s = await until((x) => x.renders.some((r) => r.id === secondId.slice(2)), 90000, 500);
+  ok(s.renders.some((r) => r.id === secondId.slice(2)), `second melody rendered: ${JSON.stringify(s.renders.find((r) => r.id === secondId.slice(2)))}`);
+  // back to the first one → now straight from the cache, as a WAV
+  await g.tap(360 - 150, L.ctrlY); // prev (song < 4 s in? → restarts; tap again if needed)
+  s = await until((x) => x.playing, 5000);
+  if (s.curId !== firstId) { await g.tap(360 - 150, L.ctrlY); s = await until((x) => x.playing && x.curId === firstId, 5000); }
+  s = await until((x) => x.playing && x.src.startsWith('blob:') && x.t > 0.2, 5000);
+  ok(s.curId === firstId && s.playing && s.src.startsWith('blob:') && !s.live, `prev → "${s.cur}" plays its cached WAV at once (t=${s.t.toFixed(2)})`);
+
+  // hide / show a melody (edit mode)
+  await g.tap(720 - 112, L.bottomY); // «Править»
+  await g.wait(300);
+  let y = await rowY((r) => r.track.id === 'b:silent');
+  await g.tap(720 - 36 - 80, y);
+  await g.wait(300);
+  s = await R();
+  ok(s.all === 7, `«Скрыть» hides a melody from the playlist (${s.all})`);
+  if (SHOTS) await g.shot(`radio-edit-melodies${sfx}_1200_ru`);
+  y = await rowY((r) => r.track.id === 'b:silent');
+  await g.tap(720 - 36 - 80, y);
+  await g.wait(300);
+  s = await R();
+  ok(s.all === 8, `«Показать» brings it back (${s.all})`);
+  await g.tap(720 - 112, L.bottomY); // «Готово»
+  await g.wait(200);
+  await g.tap(360, L.ctrlY); // pause
+  await g.wait(400);
 
   // ---------------------------------------------------------------- add 2 songs through the picker (+ junk, + a duplicate)
   const [chooser] = await Promise.all([g.page.waitForEvent('filechooser', { timeout: 5000 }), g.tap(360, L.bottomY)]);
@@ -92,6 +166,7 @@ try {
   if (SHOTS) await g.shot(`radio-songs${sfx}_1200_ru`);
 
   // ---------------------------------------------------------------- play
+  ok(s.cur === 'Зимняя песенка', `the first own song became the current one ("${s.cur}")`);
   await g.tap(360, L.ctrlY);
   await g.wait(1500);
   s = await R();
@@ -111,9 +186,8 @@ try {
   // end of a song → the next one starts by itself
   const beforeEnd = s.cur;
   await g.eval(async () => { const { radio } = await import('/src/radio/player.ts'); radio.element.currentTime = radio.element.duration - 0.3; });
-  await g.wait(2000);
-  s = await R();
-  ok(s.cur !== beforeEnd && s.playing, `song ended → auto-advance to "${s.cur}"`);
+  s = await until((x) => x.cur !== beforeEnd && x.playing, 6000);
+  ok(s.cur !== beforeEnd && s.playing, `song ended → auto-advance to "${s.cur}" (across sections: ${s.builtin ? 'a melody, ' + (s.live ? 'live' : 'cached WAV') : 'own song'})`);
   await g.tap(36 + 124, L.volY);
   await g.wait(300);
   s = await R();
@@ -127,19 +201,22 @@ try {
   s = await R();
   ok(s.n === 2 + extra.length, `setInputFiles adds ${extra.length} more (now ${s.n})`);
   if (extra.length > 1) ok(s.titles.some(([t]) => /\S/.test(t)), `m4a listed: ${JSON.stringify(s.titles.at(-1))}`);
-  const curBeforeReload = s.cur;
+  const curBeforeReload = s.curId;
 
   // ---------------------------------------------------------------- reload: songs persist, radio resumes on first tap
   await g.page.close();
   g = await h.open('radio', { time: '22:00', lang: 'en', mute: '0', reset: '0' });
   L = await Lo();
   s = await R();
-  ok(s.n === 2 + extra.length, `songs persist after reload (${s.n})`);
+  ok(s.n === 2 + extra.length && s.all === 8 + 2 + extra.length, `songs persist after reload (${s.n} own + melodies = ${s.all})`);
   ok(s.on && !s.playing, 'radio is "on" but waits for a tap');
-  ok(s.cur === curBeforeReload, `current song restored ("${s.cur}")`);
+  ok(s.curId === curBeforeReload, `current song restored ("${s.cur}", now in English)`);
+  if (s.builtin) {
+    s = await until((x) => x.src.startsWith('blob:'), 5000);
+    ok(s.src.startsWith('blob:') && s.renders.some((r) => r.from === 'cache') && !s.renders.some((r) => r.from === 'render'), `melody loaded from the song cache, no re-render (${JSON.stringify(s.renders)})`);
+  }
   await g.tap(600, L.topY); // a neutral tap (title area)
-  await g.wait(1500);
-  s = await R();
+  s = await until((x) => x.playing, 4000);
   ok(s.playing, 'first tap after launch resumes the radio');
   ok(s.yielded && s.musicGain < 0.05, `built-in music silent after resume (gain=${s.musicGain?.toFixed(3)})`);
   if (SHOTS) await g.shot(`radio-playing${sfx}_2200_en`);
@@ -172,13 +249,14 @@ try {
   await g.tap(720 - 112, L.bottomY); // «Edit»
   await g.wait(300);
   g.page.once('dialog', (d) => d.accept());
-  await g.eval(() => { const sc = window.__game.scene.getScene('radio'); sc.scrollY = 0; sc.applyScroll(); });
-  await g.tap(720 - 36 - 32, L.listTop + 46);
+  y = await rowY((r) => r.mineIdx === 0);
+  await g.tap(720 - 36 - 32, y);
   // the confirm opens from a short scene-time delay: poll (slow headless frames)
   for (let i = 0; i < 40; i++) { s = await R(); if (s.n < nBefore) break; await g.wait(250); }
   await g.wait(400);
   s = await R();
   ok(s.n === nBefore - 1, `song removed (${nBefore} → ${s.n})`);
+  s = await until((x) => x.playing, 6000);
   ok(s.playing, 'radio still playing after removing a song');
   const stored = await g.eval(async () => (await (await import('/src/radio/store.ts')).listTracks()).length);
   ok(stored === s.n, `removed from IndexedDB too (${stored})`);
@@ -207,7 +285,7 @@ if (SHOTS && !failures) {
   try {
     for (const [time, lang] of [['12:00', 'en'], ['22:00', 'ru'], ['22:00', 'en'], ['12:00', 'ru']]) {
       const e = await h2.open('radio', { time, lang });
-      await e.shot(`radio-empty${sfx}_${time.replace(':', '')}_${lang}`);
+      await e.shot(`radio-fresh${sfx}_${time.replace(':', '')}_${lang}`);
       await e.page.close();
     }
     const d2 = mkdtempSync(join(tmpdir(), 'radio-e2e-'));
@@ -222,7 +300,7 @@ if (SHOTS && !failures) {
     ];
     for (const [time, lang] of [['12:00', 'ru'], ['22:00', 'ru'], ['12:00', 'en'], ['22:00', 'en']]) {
       const e = await h2.open('radio', { time, lang, reset: '0' });
-      if ((await e.eval(async () => (await import('/src/radio/player.ts')).radio.tracks.length)) === 0) {
+      if ((await e.eval(async () => (await import('/src/radio/player.ts')).radio.mine.length)) === 0) {
         await e.page.setInputFiles('#radio-file', files);
         await waitTracks(e, files.length);
         await e.wait(4500); // let the "added" toast go
