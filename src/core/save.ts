@@ -17,6 +17,17 @@ export interface ChoreRecord {
   state?: unknown;
 }
 
+/** The in-game radio (src/radio). Songs themselves live in IndexedDB on the phone, never in the save. */
+export interface RadioSettings {
+  /** The player wants the radio playing (resumed on the first tap after launch). */
+  on: boolean;
+  shuffle: boolean;
+  /** Id of the current song (IndexedDB key), null = first in the playlist. */
+  current: string | null;
+  /** 0..1, separate from SFX (ignored on iPhone, where only the side buttons change media volume). */
+  volume: number;
+}
+
 export interface SaveV1 {
   version: 1;
   lang: Lang;
@@ -35,6 +46,7 @@ export interface SaveV1 {
   /** Ids of house/yard decor the player has placed (bought items). */
   decor: string[];
   settings: { music: boolean; sfx: boolean };
+  radio: RadioSettings;
   lastPlayedDay?: string;
 }
 
@@ -51,6 +63,7 @@ export function defaultSave(): Save {
     tree: { ornaments: [], tinsel: [], garland: [], topper: null, lightsOn: false },
     decor: [],
     settings: { music: true, sfx: true },
+    radio: { on: false, shuffle: false, current: null, volume: 0.8 },
   };
 }
 
@@ -64,7 +77,7 @@ export function migrate(raw: unknown): Save {
   const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {});
   const arr = <T>(v: unknown, fallback: T[]): T[] => (Array.isArray(v) ? v as T[] : fallback);
   const bool = (v: unknown, fallback: boolean): boolean => (typeof v === 'boolean' ? v : fallback);
-  const rt = obj(r.tree), rs = obj(r.settings);
+  const rt = obj(r.tree), rs = obj(r.settings), rr = obj(r.radio);
   const isPt = (p: unknown): p is PathPoint => !!p && Number.isFinite((p as PathPoint).x) && Number.isFinite((p as PathPoint).y);
   const paths = (v: unknown): PathPoint[][] => arr<unknown>(v, []).filter(Array.isArray).map((l) => (l as unknown[]).filter(isPt)).filter((l) => l.length >= 2);
   const strs = (v: unknown) => arr<unknown>(v, []).filter((x): x is string => typeof x === 'string');
@@ -98,6 +111,12 @@ export function migrate(raw: unknown): Save {
       lightsOn: bool(rt.lightsOn, false),
     },
     settings: { ...d.settings, ...rs, music: bool(rs.music, true), sfx: bool(rs.sfx, true) },
+    radio: {
+      on: bool(rr.on, false),
+      shuffle: bool(rr.shuffle, false),
+      current: typeof rr.current === 'string' ? rr.current : null,
+      volume: Number.isFinite(rr.volume) ? Math.min(1, Math.max(0, rr.volume as number)) : d.radio.volume,
+    },
     chores,
     owned: strs(r.owned),
     decor: strs(r.decor),

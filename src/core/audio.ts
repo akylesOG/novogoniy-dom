@@ -44,6 +44,8 @@ class AudioEngine {
   private instruments = new Map<string, InstrumentFn>();
   private tracks = new Map<string, MusicTrack>();
   private musicOn = true;
+  /** The radio (src/radio) is playing the player's own songs: built-in music stays silent, SFX keep playing. */
+  private musicYield = false;
   private sfxOn = true;
   /** bus = per-playback gain (fades out on stop, so switching tracks crossfades instead of cutting). */
   private current: { track: MusicTrack; loopAt: number; idx: number; outs: GainNode[]; bus: GainNode | null } | null = null;
@@ -97,7 +99,7 @@ class AudioEngine {
     this.sfxBus.gain.value = this.sfxOn ? 1 : 0;
     this.sfxBus.connect(this.master);
     this.musicBus = ctx.createGain();
-    this.musicBus.gain.value = this.musicOn ? 0.55 : 0;
+    this.musicBus.gain.value = this.musicGain();
     this.musicBus.connect(this.master);
     // iOS: play a silent buffer inside the gesture to fully unlock
     const b = ctx.createBuffer(1, 1, 22050);
@@ -198,8 +200,16 @@ class AudioEngine {
   }
   setMusic(on: boolean) {
     this.musicOn = on;
-    if (this.ctx) this.musicBus.gain.setTargetAtTime(on ? 0.55 : 0, this.ctx.currentTime, 0.1);
+    if (this.ctx) this.musicBus.gain.setTargetAtTime(this.musicGain(), this.ctx.currentTime, 0.1);
   }
+  /** Called by the radio: true while it plays the player's songs → built-in music fades out (and back in after). */
+  setMusicYield(on: boolean) {
+    if (this.musicYield === on) return;
+    this.musicYield = on;
+    if (this.ctx) this.musicBus.gain.setTargetAtTime(this.musicGain(), this.ctx.currentTime, on ? 0.15 : 0.6);
+  }
+  get musicYielded() { return this.musicYield; }
+  private musicGain() { return this.musicOn && !this.musicYield ? 0.55 : 0; }
   setSfx(on: boolean) {
     this.sfxOn = on;
     if (this.ctx) this.sfxBus.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.05);
