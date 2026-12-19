@@ -10,6 +10,7 @@ import { catalog, type ShopItem } from '../core/shop';
 import { EASE, FOCAL, FONT_TITLE, FONT_UI, H, PALETTES, W, hex } from '../core/style';
 import { fadeIn, fadeTo, pill, type Pill } from '../core/ui';
 import { preloadKid, variantTexture } from '../kid';
+import { addLampGlow, applyCinematicLook } from '../core/look';
 import { CARD_H, CARD_W, SPOT_Y, ensureUiTextures, shopBackground, shopLayout, type ShopLayout } from './shop/art';
 
 registerStrings('shop', {
@@ -166,6 +167,11 @@ export default class Shop extends Phaser.Scene {
     this.selectTab(start);
     this.wireScrolling();
 
+    // toy-shop window: warm glow behind the glass + lamp over the shelves
+    const wn = Lo.window;
+    addLampGlow(this, wn.x + wn.w / 2, wn.y + wn.h * 0.55, ph === 'day' ? 0xfff0c0 : 0xffa646, 300, { depth: -9, alpha: ph === 'day' ? 0.4 : 0.8 });
+    addLampGlow(this, W * 0.72, Lo.hdrTop + 30, 0xff9a2a, 240, { depth: -9, alpha: 0.6 });
+    applyCinematicLook(this, { grain: 0.2 });
     markSceneReady('shop');
   }
 

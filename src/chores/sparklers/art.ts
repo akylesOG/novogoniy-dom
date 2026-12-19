@@ -1,4 +1,6 @@
 import type Phaser from 'phaser';
+import { GROUND_FINISH, PROP_FINISH, finishTex } from '../../scenes/map/canvas';
+import type { FinishOpts } from '../../core/look';
 import { H, W } from '../../core/style';
 
 /**
@@ -11,7 +13,7 @@ type Ctx = CanvasRenderingContext2D;
 /** Full-width layers (field, yard) are shown 1:1 on the 720-px-wide backing store: 1× looks the same as 2×. */
 export const BG_RES = 1;
 
-export function paint(scene: Phaser.Scene, key: string, x0: number, y0: number, w: number, h: number, draw: (c: Ctx) => void, res: number = RES): string {
+export function paint(scene: Phaser.Scene, key: string, x0: number, y0: number, w: number, h: number, draw: (c: Ctx) => void, res: number = RES, finish?: FinishOpts): string {
   if (scene.textures.exists(key)) return key;
   const ct = scene.textures.createCanvas(key, Math.ceil(w * res), Math.ceil(h * res));
   if (!ct) return key;
@@ -20,6 +22,7 @@ export function paint(scene: Phaser.Scene, key: string, x0: number, y0: number, 
   draw(c);
   c.setTransform(1, 0, 0, 1, 0, 0);
   ct.refresh();
+  if (finish) finishTex(scene, key, finish);
   return key;
 }
 
@@ -185,7 +188,7 @@ export function paintYard(scene: Phaser.Scene, g: Geo): { key: string; y0: numbe
     for (const f of [...g.firs].sort((a, b) => a.s - b.s)) fir(c, f.x, f.by, f.s);
     fence(c, 150, W + 10, g.groundY);
     houseCorner(c, g);
-  }, BG_RES);
+  }, BG_RES, PROP_FINISH);
   return { key, y0 };
 }
 
@@ -228,7 +231,7 @@ export function paintField(scene: Phaser.Scene, g: Geo): { key: string; y0: numb
     mound(360, g.groundY + 70, 160, 16);
     mound(640, g.groundY + 110, 120, 14);
     mound(250, H - 30, 220, 26);
-  }, BG_RES);
+  }, BG_RES, GROUND_FINISH);
   return { key, y0 };
 }
 

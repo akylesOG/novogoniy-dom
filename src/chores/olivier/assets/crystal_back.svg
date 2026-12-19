@@ -1,4 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="320" height="90" viewBox="0 0 320 90">
-  <ellipse cx="160" cy="45" rx="154" ry="38" fill="#cfe3f2"/>
-  <ellipse cx="160" cy="49" rx="142" ry="30" fill="#e6f1fa"/>
+<defs><linearGradient id="i" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fb0cf"/><stop offset=".4" stop-color="#d4e6f4"/><stop offset="1" stop-color="#f1f8fd"/></linearGradient></defs>
+<ellipse cx="160" cy="45" rx="154" ry="38" fill="#b7d3ea"/>
+<ellipse cx="160" cy="47" rx="148" ry="33" fill="url(#i)"/>
+<path d="M30 38 Q160 6 290 38" stroke="#fff" stroke-opacity=".6" stroke-width="3" fill="none"/>
 </svg>

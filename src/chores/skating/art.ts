@@ -4,7 +4,7 @@
  *   sprites: hoop, lantern post, puck, goal net
  * Anchors (window panes, bulbs, lamp glass) come from running the same draw code on a no-op context.
  */
-import { PAL, TAU, birch, canvasTex, circ, css, drift, ell, fir, line, poly, rr, type Ctx } from '../../scenes/map/canvas';
+import { PROP_FINISH, PAL, TAU, birch, canvasTex, circ, css, drift, ell, fir, line, poly, rr, type Ctx } from '../../scenes/map/canvas';
 import { snowman } from '../../scenes/map/art';
 
 export interface Geo {
@@ -47,7 +47,7 @@ export function bakeScene(scene: Phaser.Scene, H: number, g: Geo): SceneAnchors 
     return a;
   };
   let a: SceneAnchors | null = null;
-  canvasTex(scene, sceneKey(H), 720, H - g.bankTop, (c) => { a = run(c); }, 0, g.bankTop);
+  canvasTex(scene, sceneKey(H), 720, H - g.bankTop, (c) => { a = run(c); }, 0, g.bankTop, PROP_FINISH);
   return a ?? run(NULL_CTX);
 }
 

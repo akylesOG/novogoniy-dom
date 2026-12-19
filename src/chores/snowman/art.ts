@@ -1,3 +1,5 @@
+import { PROP_FINISH, finishTex } from '../../scenes/map/canvas';
+import type { FinishOpts } from '../../core/look';
 import type { Kind } from './geom';
 
 /**
@@ -10,7 +12,7 @@ export const RES = 2.5;
 export const BALL_R = 100;
 export const BALL_RES = 2;
 
-export function paint(scene: Phaser.Scene, key: string, x0: number, y0: number, w: number, h: number, res: number, draw: (c: Ctx) => void): void {
+export function paint(scene: Phaser.Scene, key: string, x0: number, y0: number, w: number, h: number, res: number, draw: (c: Ctx) => void, finish?: FinishOpts): void {
   if (scene.textures.exists(key)) return;
   const ct = scene.textures.createCanvas(key, Math.ceil(w * res), Math.ceil(h * res));
   if (!ct) return;
@@ -19,6 +21,7 @@ export function paint(scene: Phaser.Scene, key: string, x0: number, y0: number, 
   draw(c);
   c.setTransform(1, 0, 0, 1, 0, 0);
   ct.refresh();
+  if (finish) finishTex(scene, key, finish);
 }
 
 export const css = (n: number, a = 1) => `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
@@ -280,7 +283,7 @@ export const ITEM_ART: Record<Kind, ItemArt> = {
 export function ensureItemArt(scene: Phaser.Scene): void {
   for (const a of Object.values(ITEM_ART)) {
     const [x, y, w, h] = a.box;
-    paint(scene, a.key, x, y, w, h, RES, a.draw);
+    paint(scene, a.key, x, y, w, h, RES, a.draw, PROP_FINISH);
   }
 }
 

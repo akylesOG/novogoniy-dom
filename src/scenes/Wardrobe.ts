@@ -1,19 +1,19 @@
 import Phaser from 'phaser';
 import { audio } from '../core/audio';
-import { phase } from '../core/clock';
 import { markSceneReady } from '../core/debug';
 import { lang, registerStrings, scoped, t } from '../core/i18n';
 import { Juice } from '../core/juice';
 import { uiRows } from '../core/layout';
 import type { KidBody, OutfitSlot } from '../core/save';
 import { store } from '../core/save';
-import { FOCAL, FONT_UI, H, PALETTES, W, hex } from '../core/style';
+import { FOCAL, FONT_UI, H, W, hex } from '../core/style';
 import { fadeIn, fadeTo, pill, type Pill } from '../core/ui';
 import {
   SLOTS, createKid, isVariantAvailable, preloadKid, variantPrice, variantTexture, variantsForSlot,
   type Kid, type OutfitVariant,
 } from '../kid';
-import { addBackdrop } from '../world';
+import { addLampGlow, applyCinematicLook } from '../core/look';
+import { addFramedPanel, addWarmRoom } from './panelArt';
 
 registerStrings('wardrobe', {
   ru: {
@@ -58,7 +58,6 @@ export default class Wardrobe extends Phaser.Scene {
     this.tabs = [];
     this.toggle = [];
     fadeIn(this);
-    addBackdrop(this, { kind: 'sky', snow: true });
     const rows = uiRows(this.game);
 
     // ---- layout (relative to H) ----
@@ -71,14 +70,12 @@ export default class Wardrobe extends Phaser.Scene {
     const scale = kidH / 360;
 
     // ---- ground + panel ----
-    const pal = PALETTES[phase()];
-    const g = this.add.graphics().setDepth(-60);
-    g.fillStyle(pal.layers[1], 1).fillEllipse(W * 0.15, feetY + 40, W * 1.1, 160);
-    g.fillStyle(pal.snowTint, 1).fillEllipse(W * 0.6, feetY + 70, W * 1.6, 200);
-    g.fillRect(0, feetY + 60, W, H);
+    addWarmRoom(this, feetY + 50, -70, W / 2);
     const panelTop = tabsY - TAB_H / 2 - 16;
-    const pg = this.add.graphics().setDepth(1900);
-    pg.fillStyle(FOCAL.ink, 0.38).fillRoundedRect(10, panelTop, W - 20, H - panelTop + 60, 40);
+    const ph0 = H - panelTop + 60;
+    addFramedPanel(this, W / 2, panelTop + ph0 / 2, W - 20, ph0, 1900, 0.92);
+    // fitting-room spotlight on the kid
+    addLampGlow(this, W / 2, feetY - kidH * 0.5, 0xffb060, 760, { depth: -20, alpha: 0.45, flicker: false });
 
     // ---- kid ----
     const saved = store.get().kid;
@@ -128,6 +125,7 @@ export default class Wardrobe extends Phaser.Scene {
     });
 
     this.selectSlot('hat');
+    applyCinematicLook(this, { grain: 0.2 });
     markSceneReady('wardrobe');
   }
 

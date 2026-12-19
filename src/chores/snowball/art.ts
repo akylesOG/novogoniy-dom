@@ -1,4 +1,5 @@
 import type Phaser from 'phaser';
+import { GROUND_FINISH, PROP_FINISH, finishOnce } from '../../scenes/map/canvas';
 import { FOCAL } from '../../core/style';
 
 /**
@@ -533,4 +534,8 @@ export function bakeAll(scene: Phaser.Scene): void {
   bakeSprite(scene, 'snowball.snowman', S.snowman.w, S.snowman.h, (g) => snowman(g, false));
   bakeSprite(scene, 'snowball.snowmanG', S.snowman.w, S.snowman.h, (g) => snowman(g, true));
   bakeSprite(scene, 'snowball.smHat', S.smHat.w, S.smHat.h, smHat);
+  const props = ['fort', 'fence', 'fir', 'shed', 'lamp', 'picket', 'can0', 'can1', 'can2', 'snowman', 'snowmanG', 'ball'];
+  for (let i = 0; i < KID_LOOKS.length; i++) props.push(`kid${i}`, `kid${i}g`);
+  finishOnce(scene, props.map((k) => `snowball.${k}`), PROP_FINISH);
+  finishOnce(scene, ['snowball.drift'], GROUND_FINISH);
 }

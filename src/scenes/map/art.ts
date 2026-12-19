@@ -3,7 +3,7 @@
  * All baked ONCE at 1× (cached by key incl. H). Anchors (windows, chimneys, lamps, bulbs) are computed by running the
  * same draw code against a no-op context, so they exist even when the textures are cached.
  */
-import { PAL, TAU, birch, canvasTex, circ, css, drift, ell, fir, line, poly, rr, rngFrom, type Ctx } from './canvas';
+import { GROUND_FINISH, PROP_FINISH, PAL, TAU, birch, canvasTex, circ, css, drift, ell, fir, line, poly, rr, rngFrom, type Ctx } from './canvas';
 import { densify, type MapLayout, type Pt } from './layout';
 
 export interface WinAnchor { pts: number[] }
@@ -58,7 +58,7 @@ export function bakeGround(scene: Phaser.Scene, L: MapLayout): void {
     // footprints from the fair to a house, and around the pond
     const steps = densify([L.at(0.7, 0.66), L.at(0.68, 0.72), L.at(0.66, 0.76)], 6);
     steps.forEach((p, i) => ell(c, p.x + (i % 2 ? 4 : -4), p.y, 3 * L.s(p.y), 1.6 * L.s(p.y), PAL.snowSh2, 0.8));
-   }, 0, y0);
+   }, 0, y0, GROUND_FINISH);
 }
 
 function roadStroke(c: Ctx, L: MapLayout, p: Pt[], wk: number): void {
@@ -128,7 +128,7 @@ export function bakeObjects(scene: Phaser.Scene, L: MapLayout): Anchors {
     return a;
   };
   let anchors: Anchors | null = null;
-  canvasTex(scene, objectsKey(L), 720, L.h - objTop(L), (c) => { anchors = run(c); }, 0, objTop(L));
+  canvasTex(scene, objectsKey(L), 720, L.h - objTop(L), (c) => { anchors = run(c); }, 0, objTop(L), PROP_FINISH);
   return anchors ?? run(NULL_CTX);
 }
 

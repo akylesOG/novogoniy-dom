@@ -1,3 +1,4 @@
+import { addLightSpill, addSnowStreaks, applyCinematicLook } from '../../core/look';
 import Phaser from 'phaser';
 import { ChoreScene } from '../../core/ChoreScene';
 import { dayKey, now } from '../../core/clock';
@@ -114,6 +115,8 @@ export default class SparklersScene extends ChoreScene {
     this.buildPools();
     this.buildProps();
     this.buildSparkler();
+    addSnowStreaks(this, { alpha: 0.5, density: 0.6 });
+    applyCinematicLook(this);
 
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => this.onDown(p));
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => this.onMove(p));
@@ -161,6 +164,7 @@ export default class SparklersScene extends ChoreScene {
     this.add.image(w.x, w.y, paintWindow(this, g)).setScale(1 / RES).setDepth(D.pane);
     const wg = this.add.image(w.x, w.y, 'glow').setTint(FOCAL.warmWindow).setBlendMode(Phaser.BlendModes.ADD)
       .setDepth(D.paneGlow).setScale(2.1).setAlpha(0.42);
+    addLightSpill(this, w.x, g.houseBase, 220, 170, FOCAL.warmWindow, 0.38, D.paneGlow);
     this.tweens.add({ targets: wg, alpha: 0.32, duration: 2200, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
     this.add.image(w.x + 30, g.houseBase + 16, 'glow').setTint(FOCAL.warmWindow).setBlendMode(Phaser.BlendModes.ADD)
       .setDepth(D.paneGlow).setDisplaySize(300, 70).setAlpha(0.25);

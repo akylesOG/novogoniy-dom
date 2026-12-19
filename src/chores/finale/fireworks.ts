@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { audio } from '../../core/audio';
+import { ensureLookTextures, LOOK_TEX } from '../../core/look';
 
 /** Festive but soft palette (no harsh white flashes). */
 export const FW_COLORS = [0xff6b7a, 0xffd25e, 0x6fd6ff, 0x8dff9e, 0xd79bff, 0xffa65e];
@@ -17,6 +18,12 @@ export function burst(scene: Phaser.Scene, x: number, y: number, color: number, 
   const glow = scene.add.image(x, y, 'glow').setTint(color).setBlendMode(Phaser.BlendModes.ADD).setDepth(depth - 1)
     .setScale(0.3).setAlpha(small ? 0.7 : 0.55);
   scene.tweens.add({ targets: glow, scale: small ? 0.9 : 6, alpha: 0, duration: small ? 600 : 1400, ease: 'Cubic.easeOut', onComplete: () => glow.destroy() });
+
+  // big luminous bloom + hot core (ADD, low alpha so overlaps never clip to white)
+  ensureLookTextures(scene);
+  const bloom = scene.add.image(x, y, LOOK_TEX.bloom).setTint(color).setBlendMode(Phaser.BlendModes.ADD).setDepth(depth - 1.2)
+    .setDisplaySize(small ? 30 : 120, small ? 30 : 120).setAlpha(small ? 0.6 : 0.8);
+  scene.tweens.add({ targets: bloom, displayWidth: small ? 90 : 700, displayHeight: small ? 90 : 700, alpha: 0, duration: small ? 700 : 1700, ease: 'Cubic.easeOut', onComplete: () => bloom.destroy() });
 
   // crisp coloured sphere (normal blend keeps the colour when bursts overlap)
   const sphere = scene.add.particles(x, y, 'spark', {

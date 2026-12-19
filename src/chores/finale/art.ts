@@ -1,4 +1,5 @@
 import { FOCAL, W, H, PALETTES, lerpColor } from '../../core/style';
+import { glowSpot, paintFinish, paintMasked } from '../../core/look';
 import { paintTexture, rgba, rng } from '../tree/art';
 
 /**
@@ -125,6 +126,15 @@ export function paintRoom(scene: Phaser.Scene, key: string, L: RoomLayout): void
     const sh = c.createLinearGradient(0, L.tableY - 40, 0, L.tableY);
     sh.addColorStop(0, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(10,6,10,0.45)');
     c.fillStyle = sh; c.fillRect(0, L.tableY - 40, W, 52);
+    paintFinish(c, W, bottom, {
+      relief: { hi: 0.18, lo: 0.26, hiColor: 0xffe2a8, loColor: 0x3a1c34, maxSeg: 48, grain: 0.035 },
+      brush: 0.05, seed: 6,
+      extra: (cc, w, h) => paintMasked(cc, w, h, 'source-over', (m) => {
+        glowSpot(m, 150, L.tableY - 260, 300, 0xffa646, 0.22);                       // tree light
+        glowSpot(m, L.tv.x + L.tv.w / 2, L.tv.y + L.tv.h / 2, 260, 0x9fc0ff, 0.12);  // TV
+        glowSpot(m, L.candle.x, L.tableY - 40, 260, 0xff9a2a, 0.2);                  // candle
+      }),
+    });
   });
 }
 
@@ -394,6 +404,16 @@ export function paintTable(scene: Phaser.Scene, key: string, L: RoomLayout): voi
 
     // brass candlestick with a red candle
     paintCandle(c, L.candle.x, L.candle.base);
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
+    paintFinish(c, W, H - y0, {
+      relief: { hi: 0.2, lo: 0.24, hiColor: 0xffe2a8, loColor: 0x4a2234, maxSeg: 40, grain: 0.03 },
+      brush: 0.05, seed: 7,
+      extra: (cc, w, h) => paintMasked(cc, w, h, 'source-over', (m) => {
+        glowSpot(m, L.candle.x + 20, L.candle.base - y0, 340, 0xffa646, 0.3);        // candle pool on linen
+        glowSpot(m, 60, h - 60, 120, 0xff5a4a, 0.14);               // glass ball bounce
+      }),
+    });
+    c.restore();
   });
 }
 

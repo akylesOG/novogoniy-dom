@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { FOCAL, FONT_UI, hex, lerpColor } from '../../core/style';
+import { paintFinish, type FinishOpts } from '../../core/look';
 
 /**
  * Small shared kit for the dough chores (pelmeni + pryaniki): Canvas-2D painted props baked once into textures
@@ -12,7 +13,15 @@ export const darker = (c: number, k = 0.22) => lerpColor(c, 0x3a2418, k);
 export const lighter = (c: number, k = 0.35) => lerpColor(c, 0xffffff, k);
 
 /** Paint a canvas texture once (top-left origin, w×h world units × res). Returns the key. */
-export function paint(scene: Phaser.Scene, key: string, w: number, h: number, draw: (c: Ctx) => void, res = 1, repaint = false): string {
+/** Warm kitchen finish baked once into every prop: lit top, cool-plum underside, soft lamp-tinted gradient, dry-brush flecks. */
+export const KITCHEN_FINISH: FinishOpts = {
+  relief: { hi: 0.2, lo: 0.24, hiColor: 0xffe2a8, loColor: 0x5a2c3c, maxSeg: 48, grain: 0.03 },
+  gradient: { stops: [[0, '#fff'], [0.6, 'rgb(250,240,232)'], [1, 'rgb(226,204,206)']], angle: 70 },
+  brush: 0.04,
+};
+
+/** Paint a canvas texture once (top-left origin, w×h world units × res). Returns the key. `fin: false` skips the painterly finish. */
+export function paint(scene: Phaser.Scene, key: string, w: number, h: number, draw: (c: Ctx) => void, res = 1, repaint = false, fin: FinishOpts | false = KITCHEN_FINISH): string {
   const tex = scene.textures;
   if (tex.exists(key)) {
     if (!repaint) return key;
@@ -25,6 +34,10 @@ export function paint(scene: Phaser.Scene, key: string, w: number, h: number, dr
   c.lineJoin = 'round';
   c.lineCap = 'round';
   draw(c);
+  if (fin) {
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    paintFinish(c, ct.width, ct.height, { seed: key.length, ...fin });
+  }
   ct.refresh();
   return key;
 }
@@ -100,27 +113,54 @@ export function paintBowl(scene: Phaser.Scene, L: BowlLook): void {
   });
 }
 
-/** Wooden board with flour dust. 600×420, origin center. */
+/** Wooden board with grain, knots, a lit bevel and flour dust. 600×420, origin center. */
 export function paintBoard(scene: Phaser.Scene, key: string, w = 600, h = 420): void {
   paint(scene, key, w, h, (c) => {
-    rr(c, 4, 10, w - 8, h - 12, 46); fill(c, 0x9c6438);
-    rr(c, 4, 4, w - 8, h - 14, 46); fill(c, 0xdca468);
-    c.strokeStyle = rgba(0xc48a52, 0.8); c.lineWidth = 3;
+    // soft contact shadow + thick edge
+    ell(c, w / 2 + 6, h / 2 + 16, w / 2 - 2, h / 2 - 10); fill(c, 0x2b1620, 0.28);
+    rr(c, 4, 14, w - 8, h - 16, 46); fill(c, 0x7a4524);
+    rr(c, 4, 4, w - 8, h - 18, 46);
+    const g = c.createLinearGradient(0, 0, w, h);
+    g.addColorStop(0, '#edb678'); g.addColorStop(0.5, '#dca064'); g.addColorStop(1, '#c4854e');
+    c.fillStyle = g; c.fill();
+    c.save(); rr(c, 4, 4, w - 8, h - 18, 46); c.clip();
     const r = rng(7);
-    for (let i = 0; i < 9; i++) {
-      const y = 40 + i * ((h - 80) / 8) + r() * 8;
-      c.beginPath(); c.moveTo(40 + r() * 40, y);
-      c.bezierCurveTo(w * 0.35, y - 8 + r() * 16, w * 0.65, y + 8 - r() * 16, w - 40 - r() * 40, y + r() * 6);
+    // long wavy grain lines in several tones
+    for (let i = 0; i < 26; i++) {
+      const y = 22 + i * ((h - 60) / 25) + r() * 6;
+      c.strokeStyle = rgba(i % 3 ? 0xb87c46 : 0x9a6234, 0.28 + r() * 0.3); c.lineWidth = 1 + r() * 2.4;
+      c.beginPath(); c.moveTo(10, y);
+      c.bezierCurveTo(w * 0.3, y - 10 + r() * 20, w * 0.65, y + 10 - r() * 20, w - 10, y + r() * 8 - 4);
       c.stroke();
     }
-    rr(c, 22, 18, w - 44, 10, 5); fill(c, 0xffffff, 0.22);
-    // flour dust
-    for (let i = 0; i < 160; i++) {
-      const a = r() * Math.PI * 2, d = Math.sqrt(r());
-      ell(c, w / 2 + Math.cos(a) * d * w * 0.42, h / 2 + Math.sin(a) * d * h * 0.4, 2 + r() * 5, 1.5 + r() * 3);
-      fill(c, 0xffffff, 0.25 + r() * 0.35);
+    c.strokeStyle = rgba(0xfff0d0, 0.18); c.lineWidth = 1.2;
+    for (let i = 0; i < 14; i++) {
+      const y = 30 + r() * (h - 80);
+      c.beginPath(); c.moveTo(20 + r() * 80, y); c.bezierCurveTo(w * 0.4, y - 6, w * 0.6, y + 6, w - 30 - r() * 80, y + 2); c.stroke();
     }
-  });
+    // a couple of knots
+    for (const [kx, ky] of [[w * 0.2, h * 0.3], [w * 0.78, h * 0.68]]) {
+      for (let k = 4; k >= 1; k--) { ell(c, kx, ky, k * 9, k * 4.5); c.strokeStyle = rgba(0x8a5228, 0.3); c.lineWidth = 1.6; c.stroke(); }
+      ell(c, kx, ky, 6, 3); fill(c, 0x7a4524, 0.6);
+    }
+    // lamp light from the top-left, cool shade bottom-right
+    const lg = c.createRadialGradient(w * 0.3, h * 0.2, 10, w * 0.4, h * 0.4, w * 0.75);
+    lg.addColorStop(0, 'rgba(255,226,160,0.4)'); lg.addColorStop(1, 'rgba(90,44,60,0.22)');
+    c.fillStyle = lg; c.fillRect(0, 0, w, h);
+    c.restore();
+    // bevelled lit edge
+    rr(c, 14, 10, w - 28, 8, 4); fill(c, 0xfff4d8, 0.4);
+    // flour dust: soft clumps + fine specks
+    for (let i = 0; i < 18; i++) {
+      const a = r() * Math.PI * 2, d = Math.sqrt(r());
+      ell(c, w / 2 + Math.cos(a) * d * w * 0.4, h / 2 + Math.sin(a) * d * h * 0.38, 20 + r() * 34, 10 + r() * 20); fill(c, 0xfffaf0, 0.07 + r() * 0.06);
+    }
+    for (let i = 0; i < 260; i++) {
+      const a = r() * Math.PI * 2, d = Math.sqrt(r());
+      ell(c, w / 2 + Math.cos(a) * d * w * 0.43, h / 2 + Math.sin(a) * d * h * 0.41, 1 + r() * 3.5, 0.8 + r() * 2.4);
+      fill(c, 0xfffdf6, 0.2 + r() * 0.5);
+    }
+  }, 1, false, { ...KITCHEN_FINISH, relief: { hi: 0.1, lo: 0.2, hiColor: 0xffe2a8, loColor: 0x5a2c3c, maxSeg: 30, grain: 0.02 }, brush: 0.02 });
 }
 
 /** Wooden rolling pin, horizontal. 520×60, origin center. */

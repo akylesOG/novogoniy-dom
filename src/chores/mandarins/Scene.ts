@@ -5,6 +5,8 @@ import { dayKey } from '../../core/clock';
 import { makeDraggable } from '../../core/input';
 import { FOCAL, W, H } from '../../core/style';
 import { addKitchen } from '../_shared/kitchen';
+import { applyCinematicLook, addLampGlow } from '../../core/look';
+import { repaintMandarins } from './paint';
 import bagUrl from './assets/bag.svg?url';
 import fruitUrl from './assets/fruit.svg?url';
 import halfUrl from './assets/half.svg?url';
@@ -86,6 +88,7 @@ export default class MandarinsScene extends ChoreScene {
 
   protected build(): void {
     audio.playMusic('kitchen');
+    repaintMandarins(this);
     // reset per-run state (scene instances are reused)
     Object.assign(this, {
       step: 'intro', wholes: [], idx: 0, petals: [], fruit: undefined, stem: undefined, leaf: undefined, leafBonus: false,
@@ -116,6 +119,8 @@ export default class MandarinsScene extends ChoreScene {
     (window as unknown as { __mandarins: DebugInfo }).__mandarins = this.dbg;
 
     this.buildBag();
+    addLampGlow(this, W / 2, tableY - 40, 0xffa646, 700, { depth: 900, alpha: 0.2 });
+    applyCinematicLook(this, { grain: 0.2 });
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => this.onDown(p));
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => this.onMove(p));
     this.input.on('pointerup', () => this.onUp());

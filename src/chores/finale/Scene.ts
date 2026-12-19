@@ -13,6 +13,7 @@ import { drawBeads, drawTinsel, paintSmall as paintTreeSmall, paintTexture, pain
 import { fromNorm, lightRows, silhouette, type Box } from '../tree/geom';
 import { FREE_ORNAMENTS, DEFAULT_TOPPER, itemFor } from '../tree/items';
 import * as art from './art';
+import { applyCinematicLook, addLampGlow } from '../../core/look';
 import { FW_COLORS, burst, rocket } from './fireworks';
 import * as T from './timing';
 
@@ -129,6 +130,7 @@ export default class FinaleScene extends ChoreScene {
     if (this.mode === 'after') {
       this.quality = 0.8;
       this.buildSky();
+      applyCinematicLook(this, { phase: 'night', grain: 0.2 });
       return;
     }
     audio.playMusic('night');
@@ -138,6 +140,8 @@ export default class FinaleScene extends ChoreScene {
     this.buildTv();
     this.buildTable();
     this.buildIntro();
+    addLampGlow(this, this.L.candle.x, this.L.candle.base - art.CANDLE_H, 0xff9a2a, 300, { depth: 600, alpha: 0.45, core: 0.2 });
+    applyCinematicLook(this, { phase: 'night', grain: 0.2 });
   }
 
   // ───────────────────────── layout ─────────────────────────

@@ -4,7 +4,7 @@ import { audio } from '../../core/audio';
 import { dayKey } from '../../core/clock';
 import { hold, makeDraggable, stir, swipe } from '../../core/input';
 import { FOCAL, FONT_UI, H, W, hex } from '../../core/style';
-import { addKitchen } from '../_shared/kitchen';
+import { addKitchen, kitchenLook, polishTextures } from '../_shared/kitchen';
 import { Bowl, CRYSTAL, ENAMEL } from './Bowl';
 import boardUrl from './assets/board.svg?url';
 import knifeUrl from './assets/knife.svg?url';
@@ -130,6 +130,8 @@ export default class OlivierScene extends ChoreScene {
 
   protected build(): void {
     audio.playMusic('kitchen');
+    polishTextures(this, ['board', 'knife', 'potato', 'carrot', 'egg', 'pickle', 'sausage', 'can', 'mayo', 'spoon', 'parsley'].map((k) => `olivier.${k}`), { relief: true });
+    polishTextures(this, ['bowlBack', 'bowlFront', 'crystalBack', 'crystalFront'].map((k) => `olivier.${k}`));
     const k = addKitchen(this);
     this.B0 = k.tableY;
     this.bh = H * 0.9 - this.B0;
@@ -161,6 +163,7 @@ export default class OlivierScene extends ChoreScene {
 
     const w = window as unknown as Record<string, unknown>;
     w.__olivier = () => ({ step: this.step, sub: this.sub, busy: this.busy, ...this.info });
+    kitchenLook(this);
     this.startPeel();
   }
 

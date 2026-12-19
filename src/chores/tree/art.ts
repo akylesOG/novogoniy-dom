@@ -1,5 +1,6 @@
 import type { DayPhase } from '../../core/clock';
 import { FOCAL, PALETTES, W, H, lerpColor } from '../../core/style';
+import { glowSpot, paintFinish, paintGradientRect, paintMasked, brushNoise } from '../../core/look';
 import { fromNorm, lightRows, lobes, tierPolygon, TIERS, type Box, type Pt } from './geom';
 
 /**
@@ -163,6 +164,18 @@ export function paintRoom(scene: Phaser.Scene, key: string, L: RoomLayout, ph: D
     c.fillStyle = rgba(0xb8323f); c.beginPath(); c.ellipse(W / 2, cy, L.box.w * 0.62, 44, 0, 0, Math.PI * 2); c.fill();
     c.strokeStyle = rgba(0xf4e3c3, 0.8); c.lineWidth = 3;
     for (const f of [0.82, 0.6]) { c.beginPath(); c.ellipse(W / 2, cy, L.box.w * 0.62 * f, 44 * f, 0, 0, Math.PI * 2); c.stroke(); }
+    // painterly finish: lit/shaded relief, warm lamp pools, window moonlight, dry-brush
+    paintFinish(c, W, H, {
+      relief: { hi: 0.2, lo: 0.26, hiColor: 0xffe2a8, loColor: 0x5a2c3c, maxSeg: 48, grain: 0.035 },
+      gradient: { stops: [[0, 'rgb(236,210,196)'], [0.4, '#fff'], [1, 'rgb(226,196,176)']], angle: 90 },
+      brush: 0.05, seed: 4,
+      extra: (cc, w, h) => paintMasked(cc, w, h, 'source-over', (m) => {
+        glowSpot(m, W / 2, 30, 420, 0xff9a2a, night ? 0.34 : 0.14);          // ceiling lamp
+        glowSpot(m, W / 2, L.box.y0 + L.box.h * 0.6, 340, 0xffc070, night ? 0.22 : 0.1); // tree room warmth
+        glowSpot(m, L.win.x + L.win.w / 2, L.win.y + L.win.h + 40, 200, night ? 0x9cc0ff : 0xfff0c0, 0.16); // window light on wall
+        glowSpot(m, W / 2, L.floorY + 80, 360, 0xff9a3a, night ? 0.22 : 0.1);  // lamp pool on floor
+      }),
+    });
   });
 }
 
@@ -255,6 +268,25 @@ export function paintTree(scene: Phaser.Scene, key: string, b: Box, boxTop: numb
       }
       c.restore();
     }
+    // needle depth: dark gaps under each scallop, then lit tips (second pass of strokes)
+    for (let i = TIERS.length - 1; i >= 0; i--) {
+      const tier = TIERS[i];
+      c.save(); path(c, tierPolygon(tier, b)); c.clip();
+      const r2 = rng(300 + i);
+      const top = b.y0 + tier.top * b.h, base = b.y0 + tier.base * b.h + 40, hw = tier.hw * b.w;
+      for (const l of lobes(tier, b)) {
+        const p = l.pts;
+        c.strokeStyle = 'rgba(8,28,22,0.5)'; c.lineWidth = 7; c.lineCap = 'round'; c.beginPath();
+        c.moveTo(p[1].x, p[1].y + 4); for (let k = 2; k < p.length - 1; k++) c.lineTo(p[k].x, p[k].y + 4); c.stroke();
+      }
+      const n2 = Math.round((hw * (base - top)) / 38);
+      for (let k = 0; k < n2; k++) {
+        const y = top + r2() * (base - top), x = cx + (r2() * 2 - 1) * hw, sd = x < cx ? -1 : 1, len = 5 + r2() * 6;
+        c.strokeStyle = x < cx ? rgba(0xb4dc96, 0.5) : rgba(0x5fa070, 0.35); c.lineWidth = 1.4;
+        c.beginPath(); c.moveTo(x, y); c.lineTo(x + sd * len, y + len * 0.7); c.stroke();
+      }
+      c.restore();
+    }
     // the electric garland wire (bulbs are live images), only where it lies on the needles
     c.save();
     c.beginPath();
@@ -270,6 +302,16 @@ export function paintTree(scene: Phaser.Scene, key: string, b: Box, boxTop: numb
       });
       c.stroke();
     }
+    c.restore();
+    // cool shadow side, warm lit side, paper stipple (tree texture is 1:1 with world units)
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
+    const cw = Math.ceil(R.w * TREE_RES), ch = Math.ceil(R.h * TREE_RES);
+    paintMasked(c, cw, ch, 'multiply', (m) => paintGradientRect(m, 0, 0, cw, ch, [[0, '#fff'], [0.55, 'rgb(246,244,250)'], [1, 'rgb(188,196,222)']], 90));
+    paintMasked(c, cw, ch, 'source-over', (m) => {
+      glowSpot(m, cw * 0.3, ch * 0.4, cw * 0.4, 0xffc070, 0.16);
+      brushNoise(m, { x: 0, y: 0, w: cw, h: ch }, 0.07, { color: 0x0c2418, seed: 8, density: 3 });
+      brushNoise(m, { x: 0, y: 0, w: cw, h: ch }, 0.05, { color: 0xd6f0b0, seed: 9, density: 2 });
+    });
     c.restore();
   });
   return R;

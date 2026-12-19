@@ -30,11 +30,16 @@ export function paintCookieBody(c: Ctx, id: ShapeId, cx: number, cy: number, R: 
   shapePath(c, id, cx, cy, R);
   c.fillStyle = rgba(col); c.fill();
   c.lineWidth = 16 * k; c.strokeStyle = rgba(col); c.stroke();
-  // lighter top
+  // baked look: lighter domed top, deeper brown at the edge, warm light from the top-left
   c.save();
   shapePath(c, id, cx, cy, R); c.clip();
   shapePath(c, id, cx - 3 * k, cy - 6 * k, R * 0.9);
   c.fillStyle = rgba(lighter(col, 0.14)); c.fill();
+  const rg = c.createRadialGradient(cx - R * 0.25, cy - R * 0.3, R * 0.1, cx, cy, R * 1.08);
+  rg.addColorStop(0, 'rgba(255,226,170,0.34)'); rg.addColorStop(0.55, 'rgba(255,226,170,0)');
+  rg.addColorStop(0.85, rgba(darker(col, 0.5), 0.25)); rg.addColorStop(1, rgba(darker(col, 0.65), 0.55));
+  c.fillStyle = rg; c.fillRect(cx - R * 1.3, cy - R * 1.3, R * 2.6, R * 2.6);
+  shapePath(c, id, cx, cy, R * 0.97); c.lineWidth = 3 * k; c.strokeStyle = rgba(0xffe6b0, 0.3); c.stroke();
   c.restore();
   // a few tiny pores
   const r = rng(id.length * 7 + 3);
@@ -63,7 +68,8 @@ export function paintDeco(c: Ctx, ck: Cookie, cx: number, cy: number, R: number)
   const w = 9 * k;
   strokes(0, 2.2 * k, w + 1.5 * k, (ci) => rgba(darker(ICING[ci] ?? ICING[0], 0.35), 0.45));
   strokes(0, 0, w, (ci) => rgba(ICING[ci] ?? ICING[0]));
-  strokes(-1.2 * k, -1.6 * k, w * 0.32, () => rgba(0xffffff, 0.65));
+  strokes(0.8 * k, 1.8 * k, w * 0.5, (ci) => rgba(darker(ICING[ci] ?? ICING[0], 0.18), 0.35));
+  strokes(-1.4 * k, -2 * k, w * 0.38, () => rgba(0xffffff, 0.85));
   // sprinkles: little sticks
   for (let i = 0; i + 2 < ck.sp.length; i += 3) {
     const x = X(ck.sp[i]), y = Y(ck.sp[i + 1]), col = SPRINKLE[ck.sp[i + 2] % SPRINKLE.length];
@@ -86,7 +92,7 @@ export function paintDeco(c: Ctx, ck: Cookie, cx: number, cy: number, R: number)
 /** Cookie texture (body only) for a shape and bake level: 360×360, center (180,180), R = 160 × scale. */
 export function cookieKey(scene: Phaser.Scene, id: ShapeId, bake: number): string {
   const key = `pryaniki.cookie.${id}.${Math.round(bake * 100)}`;
-  return paint(scene, key, 360, 360, (c) => paintCookieBody(c, id, 180, 180, 160, bakeColor(bake)));
+  return paint(scene, key, 360, 360, (c) => paintCookieBody(c, id, 180, 180, 160, bakeColor(bake)), 1, false, false);
 }
 
 /** Cutter icon: a tin outline of the shape. 180×180, R = 72. */
@@ -167,6 +173,10 @@ export function paintPryanikiArt(scene: Phaser.Scene): void {
     rr(c, 18, 18, 434, 112, 14); fill(c, 0x3f4550);
     rr(c, 26, 10, 418, 6, 3); fill(c, 0xffffff, 0.35);
     // parchment
+    const tg = c.createLinearGradient(0, 6, 470, 142);
+    tg.addColorStop(0, 'rgba(255,255,255,0.5)'); tg.addColorStop(0.35, 'rgba(255,255,255,0)'); tg.addColorStop(0.6, 'rgba(255,255,255,0.22)'); tg.addColorStop(1, 'rgba(30,30,60,0.3)');
+    rr(c, 4, 6, 462, 136, 22); c.fillStyle = tg; c.fill();
+    rr(c, 4, 6, 462, 136, 22); c.lineWidth = 2; c.strokeStyle = rgba(0xdfe6ee, 0.7); c.stroke();
     rr(c, 30, 26, 410, 96, 8); fill(c, 0xf3e6c8);
     rr(c, 30, 26, 410, 10, 5); fill(c, 0xffffff, 0.4);
   });
@@ -264,5 +274,5 @@ export function paintFinished(scene: Phaser.Scene, key: string, ck: Cookie, res 
   return paint(scene, key, size, size, (c) => {
     paintCookieBody(c, ck.s, size / 2, size / 2, R, bakeColor(ck.b / 100));
     paintDeco(c, ck, size / 2, size / 2, R);
-  }, res, repaint);
+  }, res, repaint, false);
 }

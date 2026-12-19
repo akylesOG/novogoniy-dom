@@ -6,6 +6,8 @@ import { drawPath, makeDraggable } from '../../core/input';
 import { store } from '../../core/save';
 import { EASE, FOCAL, FONT_UI, PALETTES, W, H, hex } from '../../core/style';
 import { pill, type Pill } from '../../core/ui';
+import { addLampGlow, applyCinematicLook, LOOK_TEX, ensureLookTextures } from '../../core/look';
+import { glossify } from './gloss';
 import { BEAD_COLORS, drawBeads, drawTinsel, paintBox, paintRoom, paintSmall, paintTexture, paintTree, strandPts, TREE_RES, type RoomLayout } from './art';
 import {
   anchors, drapeStroke, fromNorm, goalMet, GOAL_ORNAMENTS, lightRows, quality, silhouette, strandLengthOnTree, toNorm,
@@ -63,7 +65,7 @@ export default class TreeScene extends ChoreScene {
   private strandsImg?: Img;
   private strandRect = { x: 0, y: 0, w: 0, h: 0 };
   private glints: Img[] = [];
-  private bulbs: { img: Img; glow: Img; color: number }[] = [];
+  private bulbs: { img: Img; glow: Img; halo: Img; color: number }[] = [];
   private dim!: Phaser.GameObjects.Rectangle;
   private treeImg!: Img;
   private treeGlow!: Img;
@@ -89,11 +91,13 @@ export default class TreeScene extends ChoreScene {
   }
 
   protected build(): void {
+    const ph0 = phase();
     audio.playMusic('hub');
     Object.assign(this, {
       used: new Map(), slots: [], orns: [], page: 0, pages: 1, pageBtns: [], toppers: [], tinsel: [], garland: [], lightsOn: false,
       tool: null, glints: [], bulbs: [], redoArmed: false, strandsImg: undefined, redoTimer: undefined, toolImgs: {}, dirty: false, lastHint: '', step: 'ornaments', lightT: 0,
     });
+    for (const it of allItems()) glossify(this, it.texture);
     this.layout();
     this.drawScenery();
     this.buildLights();
@@ -115,6 +119,9 @@ export default class TreeScene extends ChoreScene {
     this.events.on('update', onUpdate);
     this.events.once('shutdown', () => this.events.off('update', onUpdate));
     this.refresh(false);
+    // painterly finish: warm lamp bloom top-centre, cinematic grade + grain
+    addLampGlow(this, W / 2, 20, FOCAL.warmWindow, 520, { depth: DEPTH.roomGlow + 1, alpha: ph0 === 'day' ? 0.25 : 0.55 });
+    applyCinematicLook(this, { grain: 0.2 });
   }
 
   // ───────────────────────── layout ─────────────────────────
@@ -180,7 +187,9 @@ export default class TreeScene extends ChoreScene {
         const img = this.add.image(q.x, q.y + 2, 'tree.bulb').setOrigin(0.5, 0.15).setScale(0.36 * (0.8 + this.ks * 0.2))
           .setAngle(Phaser.Math.Between(-25, 25)).setDepth(DEPTH.bulbs);
         const glow = this.add.image(q.x, q.y + 8, 'glow').setTint(color).setBlendMode(Phaser.BlendModes.ADD).setScale(0.42).setAlpha(0).setDepth(DEPTH.glows);
-        this.bulbs.push({ img, glow, color });
+        ensureLookTextures(this);
+        const halo = this.add.image(q.x, q.y + 8, LOOK_TEX.bloom).setDisplaySize(70, 70).setTint(color).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0).setDepth(DEPTH.glows);
+        this.bulbs.push({ img, glow, halo, color });
       }
     }
     this.applyLights(false);
@@ -189,8 +198,8 @@ export default class TreeScene extends ChoreScene {
   private applyLights(animate: boolean): void {
     const on = this.lightsOn;
     this.bulbs.forEach((b, i) => {
-      const set = () => { b.img.setTint(on ? b.color : Phaser.Display.Color.ValueToColor(b.color).darken(45).color); b.glow.setVisible(on); };
-      if (animate && on) this.time.delayedCall(i * 22, () => { set(); b.glow.setAlpha(0.9); });
+      const set = () => { b.img.setTint(on ? b.color : Phaser.Display.Color.ValueToColor(b.color).darken(45).color); b.glow.setVisible(on); b.halo.setVisible(on); };
+      if (animate && on) this.time.delayedCall(i * 22, () => { set(); b.glow.setAlpha(0.9); b.halo.setAlpha(0.5); });
       else set();
     });
     const ph = phase();
@@ -751,6 +760,7 @@ export default class TreeScene extends ChoreScene {
         const tw = 0.85 + 0.15 * Math.sin(t * 5.3 + i * 2.1);
         b.glow.setAlpha((0.35 + 0.55 * chase) * tw);
         b.glow.setScale(0.36 + 0.12 * chase);
+        b.halo.setAlpha((0.25 + 0.35 * chase) * tw);
       });
     }
   }

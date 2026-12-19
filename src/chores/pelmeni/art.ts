@@ -19,15 +19,28 @@ export type Kind = 'pelmeni' | 'vareniki';
 
 export const dKey = (state: DumplingState, kind: Kind) => `pelmeni.d.${state}.${state === 'circle' ? 'x' : kind}`;
 
+/** Matte floury surface: soft white haze plus fine specks, kept near the middle of the piece. */
+function flour(c: Ctx, cx: number, cy: number, rx: number, ry: number, seed: number, n = 34): void {
+  const r = rng(seed);
+  for (let i = 0; i < 4; i++) { ell(c, cx + (r() - 0.5) * rx, cy + (r() - 0.5) * ry * 0.8, rx * 0.5, ry * 0.4); fill(c, 0xfffaf0, 0.12); }
+  for (let i = 0; i < n; i++) {
+    const a = r() * Math.PI * 2, d = Math.sqrt(r());
+    ell(c, cx + Math.cos(a) * d * rx, cy + Math.sin(a) * d * ry, 0.8 + r() * 2.2, 0.7 + r() * 1.6); fill(c, 0xfffdf6, 0.3 + r() * 0.5);
+  }
+}
+
 function circle(c: Ctx, cx: number, cy: number): void {
+  ell(c, cx + 3, cy + 7, DR, DR * 0.98); fill(c, 0x4a2a30, 0.3);
   ell(c, cx, cy + 4, DR, DR * 0.98); fill(c, DOUGH_EDGE);
   ell(c, cx, cy, DR, DR); fill(c, DOUGH);
   ell(c, cx, cy, DR - 7, DR - 7); fill(c, lighter(DOUGH, 0.25));
+  ell(c, cx - 10, cy - 12, DR * 0.6, DR * 0.42); fill(c, 0xfffaf0, 0.28);
   const r = rng(3);
   for (let i = 0; i < 12; i++) {
     const a = r() * Math.PI * 2, d = r() * (DR - 14);
-    ell(c, cx + Math.cos(a) * d, cy + Math.sin(a) * d, 2 + r() * 3, 1.5 + r() * 2); fill(c, 0xffffff, 0.6);
+    ell(c, cx + Math.cos(a) * d, cy + Math.sin(a) * d, 2 + r() * 3, 1.5 + r() * 2); fill(c, 0xffffff, 0.35);
   }
+  flour(c, cx, cy, DR - 6, DR - 6, 21);
 }
 
 function filling(c: Ctx, cx: number, cy: number, kind: Kind): void {
@@ -63,6 +76,7 @@ function halfMoon(c: Ctx, cx: number, cy: number, crimp: boolean, big: number): 
   // belly with filling inside
   ell(c, cx, base - R * 0.22, R * 0.62, R * 0.38); fill(c, lighter(DOUGH, 0.3));
   ell(c, cx - R * 0.25, base - R * 0.38, R * 0.25, R * 0.1); fill(c, 0xffffff, 0.6);
+  flour(c, cx, base - R * 0.2, R * 0.8, R * 0.45, 31, 26);
   // pressed edge
   c.beginPath(); c.ellipse(cx, base, R - 7, R * 0.82 - 7, 0, Math.PI + 0.12, Math.PI * 2 - 0.12, false);
   c.lineWidth = 3; c.strokeStyle = rgba(DOUGH_EDGE, 0.9); c.stroke();
@@ -96,6 +110,7 @@ function pelmen(c: Ctx, cx: number, cy: number): void {
   arc(27, 115 * D2R, 425 * D2R, 28, DOUGH);
   arc(13.5, 115 * D2R, 425 * D2R, 2, DOUGH_EDGE);
   arc(30, 195 * D2R, 285 * D2R, 7, 0xffffff, -2, 0.75);
+  flour(c, cx, cy, 30, 28, 41, 22);
   // pinched corners
   for (const s of [-1, 1]) { ell(c, cx + s * 8, cy + 31, 11, 9); fill(c, DOUGH_EDGE); ell(c, cx + s * 8, cy + 29, 10, 8); fill(c, DOUGH); }
   c.beginPath(); c.moveTo(cx, cy + 22); c.lineTo(cx, cy + 37); c.lineWidth = 2.5; c.strokeStyle = rgba(DOUGH_EDGE); c.stroke();
@@ -205,8 +220,18 @@ export function paintPelmeniArt(scene: Phaser.Scene): void {
     rr(c, cx - P.rx + 22, P.rimY + 40, 20, P.h - 140, 10); fill(c, 0xffffff, 0.7);
     rr(c, cx - P.rx, P.h - 36, P.rx * 2, 30, 0); fill(c, darker(potBody, 0.08));
     c.restore();
+    // enamel sheen: glossy left band, warm lamp tint, cool shadow on the right
+    c.save(); body(); c.clip();
+    const sg = c.createLinearGradient(cx - P.rx, 0, cx + P.rx, 0);
+    sg.addColorStop(0, 'rgba(255,214,150,0.35)'); sg.addColorStop(0.3, 'rgba(255,255,255,0)'); sg.addColorStop(0.75, 'rgba(60,40,80,0)'); sg.addColorStop(1, 'rgba(60,40,90,0.4)');
+    c.fillStyle = sg; c.fillRect(0, 0, P.w, P.h);
+    rr(c, cx - P.rx + 52, P.rimY + 44, 9, P.h - 150, 4); fill(c, 0xffffff, 0.6);
+    rr(c, cx + P.rx - 56, P.rimY + 50, 6, P.h - 160, 3); fill(c, 0xfff0d0, 0.3);
+    c.restore();
     c.beginPath(); c.ellipse(cx, P.rimY, P.rx - 3, P.ry - 3, 0, 0.02, Math.PI - 0.02, false);
     c.lineWidth = 9; c.strokeStyle = rgba(potRim); c.stroke();
+    c.beginPath(); c.ellipse(cx, P.rimY - 1, P.rx - 6, P.ry - 6, 0, 0.5, Math.PI - 2.1, false);
+    c.lineWidth = 2.5; c.strokeStyle = rgba(0xffffff, 0.55); c.stroke();
     // decal: a big rose with leaves + two small ones
     flower(c, cx + 10, P.rimY + 120, 30, potRim);
     flower(c, cx - 90, P.rimY + 128, 15, 0x3f6fb0);

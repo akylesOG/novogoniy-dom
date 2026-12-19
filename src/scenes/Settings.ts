@@ -5,8 +5,9 @@ import { lang, t } from '../core/i18n';
 import { uiRows } from '../core/layout';
 import { store } from '../core/save';
 import { FOCAL, W, H } from '../core/style';
-import { fadeIn, fadeTo, label, panel, pill, title } from '../core/ui';
-import { addBackdrop } from '../world';
+import { fadeIn, fadeTo, label, pill, title } from '../core/ui';
+import { applyCinematicLook } from '../core/look';
+import { addFramedPanel, addWarmRoom } from './panelArt';
 
 export default class Settings extends Phaser.Scene {
   constructor() { super('settings'); }
@@ -16,9 +17,9 @@ export default class Settings extends Phaser.Scene {
     const leaving = () => !!(this as unknown as { __leaving?: boolean }).__leaving;
     // the save's sound settings → audio (after an import / reset they may have changed)
     const applyAudio = () => { const st = store.get().settings; audio.setMusic(st.music && !debug.mute); audio.setSfx(st.sfx && !debug.mute); };
-    addBackdrop(this, { kind: 'sky', snow: true });
+    addWarmRoom(this, H * 0.86, -70);
     const rows = uiRows(this.game);
-    this.add.existing(panel(this, W / 2, H / 2 + 20, 620, 900));
+    addFramedPanel(this, W / 2, H / 2 + 20, 620, 900, -5, 0.94);
     title(this, W / 2, H / 2 - 360, t('ui.settings'), 76);
     pill(this, rows.left + 46, rows.top + 38, '', () => fadeTo(this, 'hub'), { icon: '←', width: 92 });
 
@@ -67,6 +68,7 @@ export default class Settings extends Phaser.Scene {
     }, { width: 360, fill: FOCAL.ornamentRed, alpha: 0.6, fontSize: 26 });
 
     void langBtn;
+    applyCinematicLook(this, { grain: 0.2 });
     markSceneReady('settings');
   }
 }

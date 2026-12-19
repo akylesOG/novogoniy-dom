@@ -1,10 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="160" height="100" viewBox="0 0 160 100">
-  <ellipse cx="82" cy="56" rx="76" ry="40" fill="#000" opacity="0.12"/>
-  <ellipse cx="80" cy="50" rx="76" ry="42" fill="#fbfaf6"/>
-  <ellipse cx="80" cy="50" rx="70" ry="37" fill="#e7c25a"/>
-  <ellipse cx="80" cy="50" rx="66" ry="34" fill="#fbfaf6"/>
-  <ellipse cx="80" cy="52" rx="46" ry="23" fill="#efece4"/>
-  <ellipse cx="80" cy="51" rx="42" ry="20" fill="#fbfaf6"/>
-  <g fill="#2f5fa8"><circle cx="80" cy="20" r="3"/><circle cx="80" cy="81" r="3"/><circle cx="21" cy="50" r="3"/><circle cx="139" cy="50" r="3"/><circle cx="38" cy="29" r="2.5"/><circle cx="122" cy="29" r="2.5"/><circle cx="38" cy="72" r="2.5"/><circle cx="122" cy="72" r="2.5"/></g>
-  <path d="M26 38 C36 22 60 16 80 16" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round"/>
+<defs>
+<linearGradient id="w" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#d6dbe8"/></linearGradient>
+<radialGradient id="c" cx=".5" cy=".4" r=".6"><stop offset="0" stop-color="#fffdf8"/><stop offset="1" stop-color="#cfd5e4"/></radialGradient>
+<filter id="s"><feGaussianBlur stdDeviation="3"/></filter>
+</defs>
+<ellipse cx="84" cy="60" rx="72" ry="36" fill="#3a2540" opacity=".4" filter="url(#s)"/>
+<ellipse cx="80" cy="56" rx="76" ry="42" fill="#b2bbd0"/>
+<ellipse cx="80" cy="50" rx="76" ry="42" fill="url(#w)"/>
+<ellipse cx="80" cy="50" rx="68" ry="36" fill="none" stroke="#e3b64a" stroke-width="2.5"/>
+<ellipse cx="80" cy="52" rx="46" ry="23" fill="#c3cbdd"/>
+<ellipse cx="80" cy="51" rx="43" ry="20" fill="url(#c)"/>
+<g fill="#3a6cb8" opacity=".85"><circle cx="80" cy="20" r="3"/><circle cx="80" cy="81" r="3"/><circle cx="21" cy="50" r="3"/><circle cx="139" cy="50" r="3"/><circle cx="38" cy="29" r="2.5"/><circle cx="122" cy="29" r="2.5"/><circle cx="38" cy="72" r="2.5"/><circle cx="122" cy="72" r="2.5"/></g>
+<path d="M26 36 C36 20 60 14 80 14" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" opacity=".85"/>
 </svg>

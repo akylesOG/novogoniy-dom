@@ -1,5 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="360" height="100" viewBox="0 0 360 100">
-  <ellipse cx="180" cy="50" rx="174" ry="44" fill="#c8323e"/>
-  <ellipse cx="180" cy="50" rx="164" ry="36" fill="#eef1f5"/>
-  <ellipse cx="180" cy="56" rx="150" ry="28" fill="#d5dbe4"/>
+<defs>
+<linearGradient id="r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b22535"/><stop offset="1" stop-color="#e65662"/></linearGradient>
+<linearGradient id="i" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a9b1c4"/><stop offset=".35" stop-color="#dfe4ee"/><stop offset="1" stop-color="#f6f2ea"/></linearGradient>
+<radialGradient id="c" cx=".5" cy=".7" r=".6"><stop offset="0" stop-color="#fff" stop-opacity=".7"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+</defs>
+<ellipse cx="180" cy="50" rx="174" ry="44" fill="url(#r)"/>
+<ellipse cx="180" cy="49" rx="166" ry="37" fill="#f4e9e4"/>
+<ellipse cx="180" cy="51" rx="162" ry="34" fill="url(#i)"/>
+<ellipse cx="180" cy="60" rx="120" ry="20" fill="url(#c)"/>
+<path d="M30 40 Q180 4 330 40" stroke="#fff" stroke-opacity=".55" stroke-width="3" fill="none"/>
 </svg>

@@ -1,3 +1,4 @@
+import { addSnowStreaks, applyCinematicLook } from '../../core/look';
 import Phaser from 'phaser';
 import { ChoreScene } from '../../core/ChoreScene';
 import { dayKey, phase as clockPhase, type DayPhase } from '../../core/clock';
@@ -121,6 +122,8 @@ export default class SledScene extends ChoreScene {
     this.buildFrontProps();
     this.buildFlakes();
     addSnow(this, { density: 0.35, depth: 900 });
+    addSnowStreaks(this);
+    applyCinematicLook(this);
     this.buildHud();
 
     this.camX = this.rider.x - W * SX;

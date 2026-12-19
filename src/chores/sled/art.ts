@@ -4,6 +4,7 @@
  *   - focal props (sled, rider, firs, birches, izba, fence, flag…): flat colours + 1 highlight + 1 shadow, 2× res
  *   - slope chunks: a small pool of canvases redrawn as the camera advances (see drawChunk)
  */
+import { PROP_FINISH, finishOnce } from '../../scenes/map/canvas';
 import type { Route } from './route';
 import { mulberry } from './route';
 
@@ -618,6 +619,7 @@ export function bakeProps(scene: Phaser.Scene, lit: boolean): void {
   canvasTex(scene, 'sled.snowman', P.snowman.w, P.snowman.h, RES, snowman);
   canvasTex(scene, 'sled.reeds', P.reeds.w, P.reeds.h, RES, reeds);
   canvasTex(scene, 'sled.sled', P.sled.w, P.sled.h, RES, (c) => sledShape(c, 90, 62, ['#d8434e', '#e86a5f']));
+  finishOnce(scene, ['fir', 'birch', 'fence', 'flag', 'bush', `izba.${lit ? 'lit' : 'dark'}`, 'parked', 'snowman', 'reeds', 'sled'].map((k) => `sled.${k}`), PROP_FINISH);
 }
 
 // ════════════════════════════ the rider (side view, facing right) ════════════════════════════

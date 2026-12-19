@@ -1,5 +1,7 @@
 import Phaser from 'phaser';
 import { ChoreScene } from '../../core/ChoreScene';
+import { polishTextures, woodGrain } from '../_shared/kitchen';
+import { applyCinematicLook, brushNoise, cssRgba, glowSpot, paintGradientRect } from '../../core/look';
 import { audio } from '../../core/audio';
 import { dayKey } from '../../core/clock';
 import { hold, makeDraggable } from '../../core/input';
@@ -82,6 +84,8 @@ export default class TableScene extends ChoreScene {
 
   protected build(): void {
     audio.playMusic('kitchen');
+    polishTextures(this, ['bottle', 'branch', 'candle', 'fork'].map((k) => `table.${k}`), { relief: true });
+    polishTextures(this, ['glass', 'mbowl', 'mplate', 'napkin', 'olivier', 'plate', 'shuba'].map((k) => `table.${k}`));
     Object.assign(this, {
       step: 'intro', ghosts: [], items: [], batches: [], batchIdx: -1, misdrops: 0, dishes: [], candles: [], glasses: [],
       bottle: undefined, pouring: null, branch: undefined,
@@ -106,6 +110,7 @@ export default class TableScene extends ChoreScene {
     this.dbg = { step: 'intro', items: [], ghosts: [], candles: [], glasses: [], dishes: this.dishes, misdrops: 0 };
     (window as unknown as { __table: unknown }).__table = this.dbg;
     this.setHint(this.tt('place'));
+    applyCinematicLook(this, { grain: 0.2 });
     this.time.delayedCall(250, () => this.nextBatch());
     const onUpdate = () => this.tick();
     this.events.on('update', onUpdate);
@@ -150,11 +155,47 @@ export default class TableScene extends ChoreScene {
       this.paintRoom(g);
       g.generateTexture(key, W, H);
       g.destroy();
+      this.enrichRoom(key);
     }
     this.add.image(0, 0, key).setOrigin(0, 0).setDepth(-60);
     const top = this.y0 - 34, bot = this.y1 + 6;
     // warm lamp pool on the cloth
     this.add.image(W / 2, (top + bot) / 2, 'glow').setScale(7, 8).setTint(0xfff1d0).setAlpha(0.18).setBlendMode('ADD').setDepth(-40);
+  }
+
+  /** Painterly pass over the baked room: wood grain, linen folds, lamp pool, tray sheen, grain. */
+  private enrichRoom(key: string): void {
+    const src = this.textures.get(key).getSourceImage() as CanvasImageSource;
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const c = cv.getContext('2d')!;
+    c.drawImage(src, 0, 0);
+    const x0 = 28, x1 = W - 28, top = this.y0 - 34, bot = this.y1 + 6;
+    woodGrain(c, 0, 0, W, H, 7, 0x2a160c, 0xd89a60, Math.round(H / 14));
+    // lamp-lit wood: warm centre, dark edges
+    glowSpot(c, W / 2, (top + bot) / 2, 640, 0xffa850, 0.22);
+    paintGradientRect(c, 0, 0, W, H, [[0, 0x2a1030, 0.3], [0.15, 0x2a1030, 0], [0.85, 0x2a1030, 0], [1, 0x2a1030, 0.35]], 0);
+    // linen: soft folds + warm centre + weave
+    c.save(); c.beginPath(); c.roundRect(x0, top, x1 - x0, bot - top, 14); c.clip();
+    for (const [fx, fw, a] of [[0.5, 90, 0.5], [0.22, 120, 0.3], [0.8, 110, 0.35]] as const) {
+      paintGradientRect(c, W * fx - fw, top, fw * 2, bot - top, [[0, 0x6a4a6a, 0], [0.48, 0x6a4a6a, 0.1 * a * 2], [0.55, 0xffffff, 0.25 * a], [1, 0xffffff, 0]], 0);
+    }
+    paintGradientRect(c, x0, (top + bot) / 2 - 50, x1 - x0, 100, [[0, 0x6a4a6a, 0], [0.45, 0x6a4a6a, 0.1], [0.55, 0xffffff, 0.2], [1, 0xffffff, 0]], 90);
+    glowSpot(c, W / 2, (top + bot) / 2, 420, 0xffe0a8, 0.3);
+    paintGradientRect(c, x0, top, x1 - x0, bot - top, [[0, 0x6a5a8a, 0.18], [0.12, 0x6a5a8a, 0], [0.88, 0x6a5a8a, 0], [1, 0x6a5a8a, 0.2]], 90);
+    c.fillStyle = cssRgba(0x6a5a6a, 0.04);
+    for (let y = top; y < bot; y += 4) c.fillRect(x0, y, x1 - x0, 1);
+    c.restore();
+    // tray: rim highlight + inner shadow
+    const ty0 = this.y1 + 30, ty1 = H - 20;
+    c.save(); c.beginPath(); c.roundRect(34, ty0 + 14, W - 68, ty1 - ty0 - 28, 22); c.clip();
+    woodGrain(c, 34, ty0, W - 68, ty1 - ty0, 21, 0x4a2a18, 0xf0b880, 16);
+    paintGradientRect(c, 34, ty0 + 14, W - 68, 40, [[0, 0x2a1030, 0.38], [1, 0x2a1030, 0]], 90);
+    paintGradientRect(c, 34, ty1 - 80, W - 68, 66, [[0, 0xffd8a0, 0], [1, 0xffd8a0, 0.14]], 90);
+    c.restore();
+    brushNoise(c, { x: 0, y: 0, w: W, h: H }, 0.04, { color: 0x2a1030, seed: 4, density: 1.2 });
+    this.textures.remove(key);
+    this.textures.addCanvas(key, cv);
   }
 
   private paintRoom(g: Phaser.GameObjects.Graphics): void {

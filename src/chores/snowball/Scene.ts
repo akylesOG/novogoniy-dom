@@ -1,3 +1,4 @@
+import { addSnowStreaks, applyCinematicLook } from '../../core/look';
 import Phaser from 'phaser';
 import { ChoreScene } from '../../core/ChoreScene';
 import { dayKey, phase as clockPhase, type DayPhase } from '../../core/clock';
@@ -133,6 +134,8 @@ export default class SnowballScene extends ChoreScene {
     addBackdrop(this, { kind: 'outdoor', horizon: hz });
     addGroundSnow(this, this.fenceBase - 4, { depth: -60, tint: groundTint(this.ph) });
     addSnow(this, { density: 0.4, depth: D.snowFg });
+    addSnowStreaks(this);
+    applyCinematicLook(this);
 
     this.buildYard();
     this.buildFort();

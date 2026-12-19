@@ -3,6 +3,8 @@
  * (cached by key across restarts). Outdoor art is authored in daylight colors and tinted per phase.
  */
 import Phaser from 'phaser';
+import { PROP_FINISH, finishTex } from '../../scenes/map/canvas';
+import type { FinishOpts } from '../../core/look';
 import { FOCAL } from '../../core/style';
 import type { Geo } from './geometry';
 import { rng } from './geometry';
@@ -14,7 +16,7 @@ const BG_RES = 1;
 
 /** Bake art drawn in WORLD coords inside box (x, y, w, h); returns an image placed over that box. */
 export function bakeAt(scene: Phaser.Scene, key: string, x: number, y: number, w: number, h: number,
-  draw: (g: G) => void): Phaser.GameObjects.Image {
+  draw: (g: G) => void, finish?: FinishOpts): Phaser.GameObjects.Image {
   if (!scene.textures.exists(key)) {
     const g = scene.make.graphics({}, false);
     g.save();
@@ -24,12 +26,13 @@ export function bakeAt(scene: Phaser.Scene, key: string, x: number, y: number, w
     g.restore();
     g.generateTexture(key, Math.ceil(w * BG_RES), Math.ceil(h * BG_RES));
     g.destroy();
+    if (finish) finishTex(scene, key, finish);
   }
   return scene.add.image(x, y, key).setOrigin(0, 0).setScale(1 / BG_RES);
 }
 
 /** Bake a sprite texture drawn in local coords 0..w × 0..h (displayed at 1/RES → w×h game units). */
-export function bakeSprite(scene: Phaser.Scene, key: string, w: number, h: number, draw: (g: G) => void): void {
+export function bakeSprite(scene: Phaser.Scene, key: string, w: number, h: number, draw: (g: G) => void, finish: FinishOpts | false = PROP_FINISH): void {
   if (scene.textures.exists(key)) return;
   const g = scene.make.graphics({}, false);
   g.save();
@@ -38,6 +41,7 @@ export function bakeSprite(scene: Phaser.Scene, key: string, w: number, h: numbe
   g.restore();
   g.generateTexture(key, Math.ceil(w * RES), Math.ceil(h * RES));
   g.destroy();
+  if (finish) finishTex(scene, key, finish);
 }
 
 export function poly(g: G, pts: number[], color: number, alpha = 1): void {

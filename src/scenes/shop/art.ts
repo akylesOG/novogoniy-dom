@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import type { DayPhase } from '../../core/clock';
 import { FOCAL, W, lerpColor } from '../../core/style';
+import { glowSpot, paintMasked, paintFinish } from '../../core/look';
 import { bake, poly, rrect, snowflake, WINDOW_SKY, type G } from '../hub/paint';
 
 /** Vertical layout of the shop (all relative to H and the safe-area rows). */
@@ -85,7 +86,17 @@ export function shopBackground(scene: Phaser.Scene, Lo: ShopLayout, ph: DayPhase
     rrect(g, 0, by, W, Lo.h - by + 4, 0, PLANK_D);
     g.fillStyle(PLANK, 1).fillRect(0, by, W, 8);
     g.fillStyle(PLANK_HI, 1).fillRect(0, by, W, 3);
-  });
+  }, (ctx, w, h) => paintFinish(ctx, w, h, {
+    relief: { hi: 0.2, lo: 0.28, hiColor: 0xffe2a8, loColor: 0x4a2230, maxSeg: 44, grain: 0.035 },
+    gradient: { stops: [[0, 'rgb(232,204,190)'], [0.3, '#fff'], [1, 'rgb(214,184,170)']], angle: 90 },
+    brush: 0.06, seed: 12,
+    extra: (c, cw, ch) => paintMasked(c, cw, ch, 'source-over', (m) => {
+      const win = Lo.window;
+      glowSpot(m, win.x + win.w / 2, win.y + win.h / 2, 260, ph === 'day' ? 0xfff0c0 : 0xffb050, 0.3); // shop window glow
+      glowSpot(m, W * 0.72, Lo.hdrTop + 40, 300, 0xff9a2a, 0.22);       // lamp over the shelves
+      glowSpot(m, W / 2, Lo.counterY, 420, 0xffc070, 0.16);             // counter lamplight
+    }),
+  }));
 }
 
 function windowArt(g: G, Lo: ShopLayout, ph: DayPhase): void {
@@ -244,6 +255,7 @@ export function ensureUiTextures(scene: Phaser.Scene): void {
     g.fillStyle(FOCAL.cream, 1).fillRoundedRect(4, 4, CARD_W, CARD_H, 30);
     g.fillStyle(0xf3e6d0, 1).fillCircle(4 + CARD_W / 2, 4 + 88, 74);
     g.fillStyle(0xffffff, 0.5).fillEllipse(4 + CARD_W / 2 - 24, 4 + 46, 50, 20);
+    g.fillStyle(0xe9a85a, 0.12).fillRoundedRect(4, 4 + CARD_H * 0.7, CARD_W, CARD_H * 0.3, { tl: 0, tr: 0, bl: 30, br: 30 });
   });
   gen('shop.card.owned', CARD_W + 8, CARD_H + 12, (g) => {
     g.fillStyle(0x2a1a10, 0.28).fillRoundedRect(4, 10, CARD_W, CARD_H, 30);

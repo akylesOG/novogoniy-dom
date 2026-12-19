@@ -7,6 +7,7 @@ import { store } from '../../core/save';
 import { FOCAL, H, W, lerpColor } from '../../core/style';
 import { pill, type Pill } from '../../core/ui';
 import { addKitchen } from '../_shared/kitchen';
+import { addLampGlow, applyCinematicLook } from '../../core/look';
 import { BOWL, drawBlob, drawSheet, newBadge, newTag, steam, tapRouter } from '../pelmeni/kit';
 import { DOUGH_RAW, bakeColor, cookieKey, cutterKey, paintDeco, paintFinished, paintPryanikiArt } from './art';
 import {
@@ -68,6 +69,8 @@ export default class PryanikiScene extends ChoreScene {
     paintPryanikiArt(this);
     this.runNo = store.chore('pryaniki').timesDone;
     this.taps = tapRouter(this, this.rows);
+    addLampGlow(this, W / 2, this.T - 40, 0xffa646, 700, { depth: 900, alpha: 0.2 });
+    applyCinematicLook(this, { grain: 0.2 });
     const w = window as unknown as Record<string, unknown>;
     w.__pryaniki = () => ({ step: this.step, sub: this.sub, busy: this.busy, runNo: this.runNo, bake: this.bake, ...this.info });
 

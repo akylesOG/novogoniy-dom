@@ -10,6 +10,7 @@ import { FOCAL, FONT_UI, H, PALETTES, W, hex } from '../core/style';
 import { fadeIn, fadeTo, label, panel, pill, title } from '../core/ui';
 import { Juice } from '../core/juice';
 import { createKid, preloadKid, type Kid } from '../kid';
+import { addLightSpill, addSnowStreaks, applyCinematicLook } from '../core/look';
 import { addBackdrop, addSnow } from '../world';
 import { EXTERIOR_TINT } from './hub/paint';
 import { groundTint } from './hub/yard';
@@ -101,6 +102,7 @@ export default class MapScene extends Phaser.Scene {
     this.buildSleigh();
     this.buildChurchBell(anchors);
     addSnow(this, { density: 0.55, depth: 900 });
+    addSnowStreaks(this);
     this.buildKid();
     this.buildPills();
     this.buildUi();
@@ -113,6 +115,7 @@ export default class MapScene extends Phaser.Scene {
 
     audio.playMusic('hub');
     this.expose();
+    applyCinematicLook(this, { phase: this.ph });
     markSceneReady('map');
   }
 
@@ -129,6 +132,7 @@ export default class MapScene extends Phaser.Scene {
         for (let i = 0; i < w.pts.length; i += 2) { cx += w.pts[i]; cy += w.pts[i + 1]; }
         cx /= w.pts.length / 2; cy /= w.pts.length / 2;
         this.add.image(cx, cy, 'glow').setTint(FOCAL.warmWindow).setBlendMode(Phaser.BlendModes.ADD).setScale(0.32).setAlpha(0.5 * glow).setDepth(D.glow);
+        addLightSpill(this, cx, cy + 34, 90, 70, FOCAL.warmWindow, 0.42 * glow, D.glow - 0.5);
       }
       for (const p of a.lamps) {
         this.add.image(p.x, p.y, 'glow').setTint(FOCAL.warmWindow).setBlendMode(Phaser.BlendModes.ADD).setScale(0.7).setAlpha(0.75 * glow).setDepth(D.glow);

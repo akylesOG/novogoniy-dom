@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { audio } from '../core/audio';
 import { phase as clockPhase, type DayPhase } from '../core/clock';
 import { markSceneReady } from '../core/debug';
+import { applyCinematicLook, glowSpot, paintFinish, paintMasked } from '../core/look';
 import { uiRows } from '../core/layout';
 import { EASE, FOCAL, FONT_UI, H, W, hex, lerpColor } from '../core/style';
 import { fadeIn, fadeTo, pill, title, type Pill } from '../core/ui';
@@ -173,6 +174,7 @@ export default class Radio extends Phaser.Scene {
     this.ensureCurrentVisible();
     radio.warm();
     if (!radio.loaded) void radio.ready.then(() => { if (this.sys.isActive()) { this.refresh(true); this.ensureCurrentVisible(); } });
+    applyCinematicLook(this, { grain: 0.2 });
     markSceneReady('radio');
   }
 
@@ -214,6 +216,21 @@ export default class Radio extends Phaser.Scene {
     g.fillRoundedRect(LIST_X0 - 12, Lo.listTop - 14, LIST_X1 - LIST_X0 + 24, Lo.listBottom - Lo.listTop + 28, 30);
     g.generateTexture(key, W, H);
     g.destroy();
+    // painterly finish (look.ts): warm relief, lamp pools, brush grain
+    const src = this.textures.get(key).getSourceImage();
+    if (src instanceof HTMLCanvasElement) {
+      const ctx = src.getContext('2d', { willReadFrequently: true })!;
+      paintFinish(ctx, src.width, src.height, {
+        relief: { hi: 0.2, lo: 0.26, hiColor: 0xffe2a8, loColor: 0x5a2c3c, maxSeg: 48, grain: 0.035 },
+        gradient: { stops: [[0, 'rgb(230,204,196)'], [0.4, '#fff'], [1, 'rgb(226,196,176)']], angle: 90 },
+        brush: 0.05, seed: 31,
+        extra: (c, cw, ch) => paintMasked(c, cw, ch, 'source-over', (m) => {
+          glowSpot(m, W / 2, Lo.ry + RH * Lo.s * 0.4, 460, 0xff9a2a, night ? 0.3 : 0.14);
+          glowSpot(m, W / 2, Lo.floorY, 400, 0xffc070, 0.16);
+        }),
+      });
+      (this.textures.get(key) as Phaser.Textures.CanvasTexture).refresh();
+    }
     return key;
   }
 

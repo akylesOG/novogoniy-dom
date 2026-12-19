@@ -1,13 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="160" height="104" viewBox="0 0 160 104">
-  <ellipse cx="82" cy="58" rx="76" ry="40" fill="#000" opacity="0.12"/>
-  <ellipse cx="80" cy="52" rx="76" ry="42" fill="#fbfaf6"/>
-  <ellipse cx="80" cy="52" rx="70" ry="37" fill="#2f5fa8"/>
-  <ellipse cx="80" cy="52" rx="66" ry="34" fill="#fbfaf6"/>
-  <g fill="#ffb547" stroke="#f0952c" stroke-width="2">
-    <ellipse cx="80" cy="30" rx="10" ry="15"/><ellipse cx="80" cy="74" rx="10" ry="15"/>
-    <ellipse cx="46" cy="52" rx="20" ry="8"/><ellipse cx="114" cy="52" rx="20" ry="8"/>
-    <ellipse cx="56" cy="36" rx="16" ry="8" transform="rotate(35 56 36)"/><ellipse cx="104" cy="36" rx="16" ry="8" transform="rotate(-35 104 36)"/>
-    <ellipse cx="56" cy="68" rx="16" ry="8" transform="rotate(-35 56 68)"/><ellipse cx="104" cy="68" rx="16" ry="8" transform="rotate(35 104 68)"/>
-  </g>
-  <path d="M70 50 C76 40 88 40 94 46 C88 54 76 56 70 50Z" fill="#4f8f5f"/>
+<defs>
+<linearGradient id="w" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#d6dbe8"/></linearGradient>
+<radialGradient id="m" cx=".4" cy=".3" r=".9"><stop offset="0" stop-color="#ffc766"/><stop offset="1" stop-color="#f08a22"/></radialGradient>
+<linearGradient id="r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4577c0"/><stop offset="1" stop-color="#23498a"/></linearGradient>
+<filter id="s"><feGaussianBlur stdDeviation="3"/></filter>
+</defs>
+<ellipse cx="84" cy="62" rx="72" ry="36" fill="#3a2540" opacity=".4" filter="url(#s)"/>
+<ellipse cx="80" cy="58" rx="76" ry="42" fill="#aab4cc"/>
+<ellipse cx="80" cy="52" rx="76" ry="42" fill="url(#r)"/>
+<ellipse cx="80" cy="52" rx="70" ry="37" fill="url(#w)"/>
+<g fill="url(#m)" stroke="#e8851f" stroke-width="1.5">
+<ellipse cx="80" cy="30" rx="10" ry="15"/><ellipse cx="80" cy="74" rx="10" ry="15"/>
+<ellipse cx="46" cy="52" rx="20" ry="8"/><ellipse cx="114" cy="52" rx="20" ry="8"/>
+<ellipse cx="56" cy="36" rx="16" ry="8" transform="rotate(35 56 36)"/><ellipse cx="104" cy="36" rx="16" ry="8" transform="rotate(-35 104 36)"/>
+<ellipse cx="56" cy="68" rx="16" ry="8" transform="rotate(-35 56 68)"/><ellipse cx="104" cy="68" rx="16" ry="8" transform="rotate(35 104 68)"/></g>
+<g fill="#fff" opacity=".45"><ellipse cx="76" cy="24" rx="3" ry="6"/><ellipse cx="38" cy="50" rx="8" ry="2"/><ellipse cx="108" cy="50" rx="8" ry="2"/></g>
+<path d="M70 50 C76 40 88 40 94 46 C88 54 76 56 70 50Z" fill="#4a8a58"/>
+<path d="M24 38 C34 20 58 14 80 14" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round" opacity=".8"/>
 </svg>

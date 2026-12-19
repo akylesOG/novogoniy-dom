@@ -1,3 +1,4 @@
+import { addLightSpill, addSnowStreaks, applyCinematicLook } from '../../core/look';
 import Phaser from 'phaser';
 import { ChoreScene } from '../../core/ChoreScene';
 import { dayKey, phase as clockPhase, type DayPhase } from '../../core/clock';
@@ -130,6 +131,8 @@ export default class SkatingScene extends ChoreScene {
     this.buildKid();
     if (this.plan.variant === 'pair') this.buildFriend();
     addSnow(this, { density: this.plan.variant === 'night' ? 0.4 : 0.5, depth: 900 });
+    addSnowStreaks(this);
+    applyCinematicLook(this);
     this.buildHud();
 
     this.input.on('pointerdown', (p: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) => {
@@ -166,6 +169,7 @@ export default class SkatingScene extends ChoreScene {
         this.add.image(x0 + ww / 2, y0 + hh / 2, 'glow').setTint(FOCAL.warmWindow).setBlendMode(Phaser.BlendModes.ADD).setScale(0.45).setAlpha(0.55 * glow).setDepth(D.scene + 0.6);
       }
       this.add.image(a.lamp.x, a.lamp.y, 'glow').setTint(FOCAL.warmWindow).setBlendMode(Phaser.BlendModes.ADD).setScale(1.2).setAlpha(0.8 * glow).setDepth(D.scene + 0.6);
+      addLightSpill(this, a.lamp.x, a.lamp.y + 10, 240, 160, FOCAL.warmWindow, 0.3 * glow, D.scene + 0.55);
       this.add.image(a.lamp.x - 30, a.lamp.y + 140, 'glow').setTint(FOCAL.warmWindow).setBlendMode(Phaser.BlendModes.ADD).setScale(2.2, 0.5).setAlpha(0.3 * glow).setDepth(D.scene + 0.6);
     }
     const groups: Img[][] = [[], [], []], glows: Img[][] = [[], [], []];

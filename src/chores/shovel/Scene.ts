@@ -1,3 +1,5 @@
+import { GROUND_FINISH, PROP_FINISH } from '../../scenes/map/canvas';
+import { addSnowStreaks, applyCinematicLook } from '../../core/look';
 import Phaser from 'phaser';
 import { ChoreScene } from '../../core/ChoreScene';
 import { dayKey, phase as clockPhase, type DayPhase } from '../../core/clock';
@@ -138,6 +140,8 @@ export default class ShovelScene extends ChoreScene {
     this.kid = createKid(this, 78, H - 16, { scale: H < 1250 ? 0.36 : 0.4 });
     this.kid.setDepth(D.kid);
     addSnow(this, { density: 0.45, depth: 950 });
+    addSnowStreaks(this);
+    applyCinematicLook(this);
 
     // ── input ──
     const zone = { x: 0, y: geo.yGate - 40, w: W, h: geo.yBottom + 36 - (geo.yGate - 40) };
@@ -173,7 +177,7 @@ export default class ShovelScene extends ChoreScene {
       const parts: [string, Phaser.GameObjects.Image][] = [];
       const part = (name: string, x: number, y: number, w: number, h: number, tint: number, draw: (g: Phaser.GameObjects.Graphics) => void) => {
         const k = `shovel.tmp.${name}`;
-        parts.push([k, bakeAt(this, k, x, y, w, h, draw).setTint(tint).setVisible(false)]);
+        parts.push([k, bakeAt(this, k, x, y, w, h, draw, name === 'ground' ? GROUND_FINISH : PROP_FINISH).setTint(tint).setVisible(false)]);
       };
       part('ground', 0, geo.yTop - 20, W, H - geo.yTop + 20, this.snowTint, (g) => drawGround(g, geo, W));
       part('path', 120, geo.yGate - 12, W - 240, geo.yBottom + 90 - geo.yGate, lerpColor(ext, this.snowTint, 0.3), (g) => drawPathBase(g, geo));
@@ -256,7 +260,7 @@ export default class ShovelScene extends ChoreScene {
   private buildSteps(ext: number): void {
     const geo = this.geo;
     this.steps = stepsLayout(geo);
-    bakeAt(this, `shovel.steps.${H}`, 0, geo.yBottom - 110, W, H - geo.yBottom + 110, (g) => drawSteps(g, geo, W, H))
+    bakeAt(this, `shovel.steps.${H}`, 0, geo.yBottom - 110, W, H - geo.yBottom + 110, (g) => drawSteps(g, geo, W, H), PROP_FINISH)
       .setDepth(D.steps).setTint(lerpColor(0xffffff, ext, 0.8));
     // icy glaze on each tread (melts away under sand)
     bakeSprite(this, 'shovel.ice', 200, 36, (g) => {
@@ -264,13 +268,13 @@ export default class ShovelScene extends ChoreScene {
       g.fillStyle(0xffffff, 0.55);
       for (const x of [40, 120]) { g.beginPath(); g.moveTo(x, 28); g.lineTo(x + 6, 28); g.lineTo(x + 20, 8); g.lineTo(x + 14, 8); g.closePath(); g.fillPath(); }
       g.fillStyle(0xffffff, 0.35); g.fillRoundedRect(14, 8, 150, 3, 1.5);
-    });
+    }, false);
     this.steps.treads.forEach((tr, i) => {
       const img = this.add.image((tr.x0 + tr.x1) / 2, tr.y + tr.h / 2, 'shovel.ice').setDepth(D.steps + 1).setAlpha(0.9);
       img.setDisplaySize(tr.x1 - tr.x0 - 70, tr.h * 0.8);
       this.ice.push(img);
       this.sanded.push(false);
-      bakeSprite(this, `shovel.sand${i}`, 200, 36, (g) => drawSand(g, 31 + i * 7));
+      bakeSprite(this, `shovel.sand${i}`, 200, 36, (g) => drawSand(g, 31 + i * 7), false);
     });
     bakeSprite(this, 'shovel.bucket', 90, 90, drawBucket);
     this.bucket = this.add.image(W - 70, H - 20, 'shovel.bucket').setOrigin(0.5, 0.95).setScale(0.5 * 1.05)

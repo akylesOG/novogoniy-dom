@@ -2,11 +2,41 @@
  * Tiny Canvas-2D painting kit for baked art (village map, skating pond). Everything is drawn ONCE into a canvas
  * texture at 1× (the game canvas is 720 px wide, so 1 unit = 1 texel) and shown as plain images.
  */
+import { paintFinish, type FinishOpts } from '../../core/look';
 export type Ctx = CanvasRenderingContext2D;
+
+/** Painterly finish presets (STYLE §10), shared with the chore scenes. */
+export const PROP_FINISH: FinishOpts = {
+  relief: { hi: 0.24, lo: 0.32, hiColor: 0xfff1da, loColor: 0x2b2d70, maxSeg: 40, rim: 5, shadowPx: 12, grain: 0.04 },
+  brush: 0.05, seed: 21,
+};
+export const GROUND_FINISH: FinishOpts = {
+  relief: { hi: 0.22, lo: 0.3, hiColor: 0xffffff, loColor: 0x5a6fb8, maxSeg: 46, rim: 4, shadowPx: 10, grain: 0.03 },
+  gradient: { stops: [[0, '#fff'], [0.3, 'rgb(246,248,255)'], [0.62, 'rgb(212,224,248)'], [1, 'rgb(170,190,232)']], angle: 90 },
+  brush: 0.05, seed: 33,
+};
+/** Finish existing textures once each (flag kept on the texture), e.g. after a batch of generateTexture bakes. */
+export function finishOnce(scene: Phaser.Scene, keys: string[], f: FinishOpts): void {
+  for (const k of keys) {
+    if (!scene.textures.exists(k)) continue;
+    const cd = scene.textures.get(k).customData as { finished?: boolean };
+    if (cd.finished) continue;
+    cd.finished = true;
+    finishTex(scene, k, f);
+  }
+}
+/** Run the painterly finish on an already-baked canvas texture (once). */
+export function finishTex(scene: Phaser.Scene, key: string, f: FinishOpts): void {
+  const tex = scene.textures.get(key) as Phaser.Textures.CanvasTexture;
+  const src = tex.getSourceImage();
+  if (!(src instanceof HTMLCanvasElement)) return;
+  paintFinish(src.getContext('2d', { willReadFrequently: true })!, src.width, src.height, f);
+  tex.refresh();
+}
 export const TAU = Math.PI * 2;
 
 /** Bake a canvas texture once (guarded by textures.exists). `ox/oy` = world position of the texture's top-left. */
-export function canvasTex(scene: Phaser.Scene, key: string, w: number, h: number, draw: (c: Ctx) => void, ox = 0, oy = 0): void {
+export function canvasTex(scene: Phaser.Scene, key: string, w: number, h: number, draw: (c: Ctx) => void, ox = 0, oy = 0, finish?: FinishOpts): void {
   if (scene.textures.exists(key)) return;
   const ct = scene.textures.createCanvas(key, Math.max(1, Math.ceil(w)), Math.max(1, Math.ceil(h)));
   if (!ct) return;
@@ -16,6 +46,7 @@ export function canvasTex(scene: Phaser.Scene, key: string, w: number, h: number
   draw(c);
   c.restore();
   ct.refresh();
+  if (finish) finishTex(scene, key, finish);
 }
 
 export const css = (n: number, a = 1) => `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;

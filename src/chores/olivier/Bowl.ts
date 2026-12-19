@@ -102,37 +102,53 @@ export class Bowl {
     const mound = lerpColor(MOUND_RAW, MOUND_MIXED, this.blend);
     const shade = lerpColor(mound, 0xb89a5a, 0.4);
     const { rx, ry } = this.kind;
-    // level surface filling the bowl up to the rim
-    g.fillStyle(shade, 1).fillEllipse(0, 2, rx * 1.98, ry * 1.9);
-    g.fillStyle(mound, 1).fillEllipse(0, -1, rx * 1.92, ry * 1.75);
-    // the heap: soft shadow at its foot, the dome, one highlight
-    g.fillStyle(shade, 0.55).fillEllipse(0, d.cy + d.ay * 0.22, d.ax * 2.06, d.ay * 1.75);
-    g.fillStyle(mound, 1).fillEllipse(0, d.cy, d.ax * 2, d.ay * 2);
-    g.fillStyle(0xffffff, 0.25).fillEllipse(-d.ax * 0.32, d.cy - d.ay * 0.5, d.ax * 0.7, d.ay * 0.45);
+    // level surface filling the bowl up to the rim (inner shadow under the rim, lit towards the front)
+    g.fillStyle(lerpColor(shade, 0x5a2c3c, 0.35), 1).fillEllipse(0, 2, rx * 1.98, ry * 1.9);
+    g.fillStyle(shade, 1).fillEllipse(0, 4, rx * 1.94, ry * 1.76);
+    g.fillStyle(mound, 1).fillEllipse(0, 1, rx * 1.9, ry * 1.6);
+    // the heap: soft shadow at its foot, layered dome (shadow side, body, warm lamp light, glossy spot)
+    g.fillStyle(0x5a2c3c, 0.16).fillEllipse(d.ax * 0.04, d.cy + d.ay * 0.3, d.ax * 2.1, d.ay * 1.8);
+    g.fillStyle(shade, 0.8).fillEllipse(0, d.cy + d.ay * 0.12, d.ax * 2.02, d.ay * 1.92);
+    g.fillStyle(mound, 1).fillEllipse(-d.ax * 0.04, d.cy - d.ay * 0.04, d.ax * 1.92, d.ay * 1.82);
+    g.fillStyle(lerpColor(mound, 0xfff2c8, 0.6), 0.55).fillEllipse(-d.ax * 0.2, d.cy - d.ay * 0.32, d.ax * 1.2, d.ay * 1.0);
     const sorted = [...this.bits].sort((a, b) => a.v - b.v);
     for (const b of sorted) {
       const x = b.u * d.ax * 0.88;
       const y = d.cy + b.v * d.ay * 0.86;
-      const col = lerpColor(b.c, MOUND_MIXED, this.blend * 0.32);
+      // per-piece tone variation (stable per piece)
+      const j = Math.sin(b.u * 91.7 + b.v * 53.3) * 0.5 + 0.5;
+      const base = lerpColor(b.c, j > 0.5 ? 0xffffff : 0x3a2030, 0.06 + Math.abs(j - 0.5) * 0.3);
+      const col = lerpColor(base, MOUND_MIXED, this.blend * 0.32);
       const s = b.s * (1 - this.blend * 0.12);
+      const lit = Math.max(0, Math.min(1, 0.65 - (b.u * 0.35 + b.v * 0.35)));
       if (b.pea) {
-        g.fillStyle(lerpColor(col, 0x000000, 0.25), 1).fillCircle(x + 1, y + 1.5, s);
-        g.fillStyle(col, 1).fillCircle(x, y, s);
-        g.fillStyle(0xffffff, 0.45).fillCircle(x - s * 0.35, y - s * 0.35, s * 0.35);
+        g.fillStyle(0x3a2030, 0.28).fillCircle(x + 1, y + 2, s);
+        g.fillStyle(lerpColor(col, 0x1e3a14, 0.35), 1).fillCircle(x, y, s);
+        g.fillStyle(col, 1).fillCircle(x - s * 0.1, y - s * 0.12, s * 0.82);
+        g.fillStyle(0xffffff, 0.7).fillCircle(x - s * 0.38, y - s * 0.4, s * 0.27);
       } else {
-        g.fillStyle(lerpColor(col, 0x000000, 0.22), 1).fillRoundedRect(x - s + 1.5, y - s + 2, s * 2, s * 2, s * 0.45);
-        g.fillStyle(col, 1).fillRoundedRect(x - s, y - s, s * 2, s * 2, s * 0.45);
-        g.fillStyle(0xffffff, 0.35).fillRoundedRect(x - s + 2, y - s + 2, s * 0.8, s * 0.6, s * 0.3);
-        if (this.blend > 0.3) g.fillStyle(MAYO, (this.blend - 0.3) * 0.55).fillRoundedRect(x - s, y - s, s * 2, s * 0.9, s * 0.4);
+        const r = s * 0.42;
+        g.fillStyle(0x3a2030, 0.3).fillRoundedRect(x - s + 1.5, y - s + 2.5, s * 2, s * 2, r);
+        g.fillStyle(lerpColor(col, 0x5a2c3c, 0.35), 1).fillRoundedRect(x - s, y - s, s * 2, s * 2, r);
+        g.fillStyle(col, 1).fillRoundedRect(x - s, y - s, s * 1.8, s * 1.7, r);
+        g.fillStyle(lerpColor(col, 0xfff2c8, 0.5), 0.5 + lit * 0.3).fillRoundedRect(x - s + 1.5, y - s + 1.2, s * 1.1, s * 0.6, s * 0.3);
+        if (this.blend > 0.3) {
+          g.fillStyle(MAYO, (this.blend - 0.3) * 0.6).fillRoundedRect(x - s, y - s, s * 2, s * 1.2, s * 0.45);
+          g.fillStyle(0xffffff, (this.blend - 0.3) * 0.7).fillCircle(x - s * 0.35, y - s * 0.45, s * 0.22);
+        }
       }
     }
+    // creamy sheen over the whole mixed heap
+    if (this.blend > 0.3) g.fillStyle(0xffffff, (this.blend - 0.3) * 0.22).fillEllipse(-d.ax * 0.25, d.cy - d.ay * 0.5, d.ax * 0.9, d.ay * 0.4);
   }
 
   /** Stamp a blob of mayo at local (x, y): an underlay + creamy top + tiny highlight → piped look. */
   stampMayo(x: number, y: number): void {
+    this.mayo.fillStyle(0x8a6a48, 0.25).fillCircle(x + 1.5, y + 3.5, 8.5);
     this.mayo.fillStyle(0xe2cf9e, 1).fillCircle(x + 1, y + 2.5, 8.5);
     this.mayo.fillStyle(MAYO, 1).fillCircle(x, y, 7.5);
-    this.mayo.fillStyle(0xffffff, 0.9).fillCircle(x - 2.5, y - 2.5, 2.4);
+    this.mayo.fillStyle(0xffffff, 0.95).fillEllipse(x - 2.5, y - 3, 5, 3);
+    this.mayo.fillStyle(0xffffff, 0.5).fillCircle(x + 2.5, y + 1, 1.2);
   }
 
   /** Take ~n bits out (for spooning into another bowl). */

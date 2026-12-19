@@ -4,7 +4,7 @@ import { audio } from '../../core/audio';
 import { dayKey } from '../../core/clock';
 import { drawPath, makeDraggable, swipe, type Pt, type Rect } from '../../core/input';
 import { FOCAL, FONT_TITLE, FONT_UI, H, W, hex, lerpColor } from '../../core/style';
-import { addKitchen } from '../_shared/kitchen';
+import { addKitchen, kitchenLook, polishTextures } from '../_shared/kitchen';
 import beetUrl from './assets/beet.svg?url';
 import boardUrl from './assets/board.svg?url';
 import bowlUrl from './assets/bowl.svg?url';
@@ -145,6 +145,8 @@ export default class ShubaScene extends ChoreScene {
     this.topY = BASE_Y; this.lastMayo = null; this.lastSqueak = 0;
     this.rng = new Phaser.Math.RandomDataGenerator(['shuba']);
 
+    polishTextures(this, ['beet', 'board', 'carrot', 'dill', 'egg', 'grater', 'herring', 'knife', 'mayo', 'onion', 'potato', 'spoon'].map((k) => `shuba.${k}`), { relief: true });
+    polishTextures(this, ['bowl', 'plate'].map((k) => `shuba.${k}`));
     this.T = addKitchen(this).tableY;
     this.B = Math.round(H * 0.9);
     this.gx = 270;
@@ -161,6 +163,7 @@ export default class ShubaScene extends ChoreScene {
     this.bottle = this.add.image(W + 120, this.Py, 'shuba.mayo').setScale(S * 0.92).setDepth(45);
     this.resetCells();
 
+    kitchenLook(this);
     (window as unknown as Record<string, unknown>).__shubaInfo = () => this.info();
 
     const jump = new URLSearchParams(location.search).get('shuba');

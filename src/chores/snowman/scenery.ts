@@ -3,6 +3,8 @@ import type { DayPhase } from '../../core/clock';
 import { FOCAL, H, PALETTES, W, lerpColor } from '../../core/style';
 import { EXTERIOR_TINT } from '../../scenes/hub/paint';
 import { groundTint } from '../../scenes/hub/yard';
+import { addLightSpill } from '../../core/look';
+import { GROUND_FINISH, PROP_FINISH } from '../../scenes/map/canvas';
 import { css, paint } from './art';
 
 /**
@@ -173,7 +175,7 @@ export function addScenery(scene: Phaser.Scene, ph: DayPhase): { glows: Phaser.G
     fence(c, 120, W + 10, g.fenceY);
     rowanBush(c, 250, g.fenceY + 8);
     houseCorner(c, g);
-  });
+  }, PROP_FINISH);
   scene.add.image(0, y0, key).setOrigin(0).setDepth(20).setTint(ext);
 
   // field (white texture tinted like the hub ground)
@@ -208,7 +210,7 @@ export function addScenery(scene: Phaser.Scene, ph: DayPhase): { glows: Phaser.G
       const x = (i * 263) % W, y = g.fenceY + 60 + ((i * 197) % Math.max(1, H - g.fenceY - 120));
       ell(c, x, y, 10 + (i % 3) * 4, 2.4, css(0xb0bee0, 0.28));
     }
-  });
+  }, GROUND_FINISH);
   scene.add.image(0, ft, fkey).setOrigin(0).setDepth(10).setTint(groundTint(ph));
 
   // window: panes painted live (warm at dusk/night, sky-blue reflection in the day) + glows (ADD)
@@ -244,6 +246,7 @@ export function addScenery(scene: Phaser.Scene, ph: DayPhase): { glows: Phaser.G
     // warm pool of light on the snow below the window
     glows.push(scene.add.image(w.x + 30, g.houseBase + 40, 'glow').setTint(warm).setBlendMode(Phaser.BlendModes.ADD)
       .setScale(2.8, 0.8).setAlpha(0.35 * P.windowGlow).setDepth(11));
+    glows.push(addLightSpill(scene, w.x + 10, g.houseBase, 240, 190, warm, 0.4 * P.windowGlow, 12));
   }
   return { glows, geo: g };
 }

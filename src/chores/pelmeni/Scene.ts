@@ -6,6 +6,7 @@ import { makeDraggable, stir, swipe } from '../../core/input';
 import { store } from '../../core/save';
 import { FOCAL, FONT_UI, H, W, hex, lerpColor } from '../../core/style';
 import { addKitchen } from '../_shared/kitchen';
+import { addLampGlow, applyCinematicLook } from '../../core/look';
 import { DOUGH, DR, POT, dKey, paintPelmeniArt, type DumplingState, type Kind } from './art';
 import { BOWL, drawBlob, drawSheet, newBadge, newTag, steam, tapRouter } from './kit';
 
@@ -56,6 +57,8 @@ export default class PelmeniScene extends ChoreScene {
     this.luckyRun = this.runNo >= 1;
     this.kind = 'pelmeni';
     this.taps = tapRouter(this, this.rows);
+    addLampGlow(this, W / 2, this.T - 40, 0xffa646, 700, { depth: 900, alpha: 0.2 });
+    applyCinematicLook(this, { grain: 0.2 });
     const w = window as unknown as Record<string, unknown>;
     w.__pelmeni = () => ({ step: this.step, sub: this.sub, busy: this.busy, kind: this.kind, lucky: this.luckyRun, runNo: this.runNo, ...this.info });
     if (this.runNo >= 2) this.choose();

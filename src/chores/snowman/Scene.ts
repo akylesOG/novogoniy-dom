@@ -1,3 +1,4 @@
+import { addSnowStreaks, applyCinematicLook } from '../../core/look';
 import Phaser from 'phaser';
 import { ChoreScene } from '../../core/ChoreScene';
 import { dayKey, phase as clockPhase, type DayPhase } from '../../core/clock';
@@ -113,6 +114,8 @@ export default class SnowmanScene extends ChoreScene {
     this.kid.lookAt(W);
 
     addSnow(this, { density: 0.35, depth: 950 });
+    addSnowStreaks(this);
+    applyCinematicLook(this);
 
     this.doneBtn = pill(this, this.rows.right - 100, this.rows.top + 38, this.tt('done'), () => this.finish(),
       { icon: '✓', fill: FOCAL.pine, alpha: 1, width: 190 });

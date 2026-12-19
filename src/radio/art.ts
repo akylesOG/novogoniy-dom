@@ -1,3 +1,4 @@
+import { glowSpot, paintFinish, paintMasked } from '../core/look';
 import Phaser from 'phaser';
 import { FOCAL } from '../core/style';
 import { poly, rrect, shade, tintUp, type G } from '../scenes/hub/paint';
@@ -44,6 +45,22 @@ function make(scene: Phaser.Scene, key: string, w: number, h: number, res: numbe
   g.restore();
   g.generateTexture(key, Math.ceil(w * res), Math.ceil(h * res));
   g.destroy();
+  // painterly volume + warm lamp light on the wooden cabinet / glass bauble (look.ts), once
+  if (key === 'radio.cabinet' || key === 'radio.bauble') {
+    const src = scene.textures.get(key).getSourceImage();
+    if (src instanceof HTMLCanvasElement) {
+      const ctx = src.getContext('2d', { willReadFrequently: true })!;
+      paintFinish(ctx, src.width, src.height, {
+        relief: { hi: 0.22, lo: 0.3, hiColor: 0xffe2a8, loColor: 0x4a2230, maxSeg: 44, grain: 0.03 },
+        brush: 0.05, seed: 41,
+        extra: (c, cw, ch) => paintMasked(c, cw, ch, 'source-over', (m) => {
+          glowSpot(m, cw * 0.5, ch * 0.3, Math.max(cw, ch) * 0.5, 0xffa646, 0.16);
+          if (key === 'radio.bauble') glowSpot(m, cw * 0.38, ch * 0.62, cw * 0.22, 0xffffff, 0.45);
+        }),
+      });
+      (scene.textures.get(key) as Phaser.Textures.CanvasTexture).refresh();
+    }
+  }
 }
 
 function trapezoid(g: G, topY: number, botY: number, tx0: number, tx1: number, bx0: number, bx1: number, color: number): void {
