@@ -6,6 +6,7 @@ import { t } from '../core/i18n';
 import { uiRows } from '../core/layout';
 import { chores, choreKey, homeChores, hubAssets, type ChoreDef } from '../core/registry';
 import { store } from '../core/save';
+import { applyCinematicLook, addSnowStreaks } from '../core/look';
 import { H } from '../core/style';
 import { fadeIn, fadeTo, pill } from '../core/ui';
 import { createKid, preloadKid } from '../kid';
@@ -103,6 +104,9 @@ export default class Hub extends Phaser.Scene {
     // chores show as fresh again (done badges, snowman, splats, sparklers go; the tree stays).
     const day = dayKey();
     this.time.addEvent({ delay: 5000, loop: true, callback: () => { if (dayKey() !== day) this.go('hub'); } });
+
+    applyCinematicLook(this, { phase: ph });
+    addSnowStreaks(this, { density: 0.8 });
 
     audio.playMusic('hub');
     markSceneReady('hub');

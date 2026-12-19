@@ -198,7 +198,7 @@ if (only.has('scenes')) {
   for (const sc of sceneList) {
     const { page, errors } = await newPage(ctx);
     try {
-      await page.goto(APP + `?scene=${encodeURIComponent(sc)}&reset=1&mute=1&time=22:00`);
+      await page.goto(APP + `?scene=${encodeURIComponent(sc)}&reset=1&mute=1&time=22:00${args.params ? '&' + args.params : ''}`);
       await readyIs(page, sc, 90000);
       await page.waitForTimeout(1500);
       const f = await frameStats(page, SECS);

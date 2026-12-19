@@ -5,7 +5,9 @@ import { Aurora } from './aurora';
 import { lookFor, mixLook, type Look } from './look';
 import { rng, clamp01, smooth } from './rng';
 import { Snow } from './snow';
-import { CHIMNEYS, LAYERS, TEX, WINDOWS, ensureWorldTextures } from './textures';
+import { PHASES } from './textures';
+import { LOOK_TEX } from '../core/look';
+import { CHIMNEYS, LAYERS, LAYER_DARK, TEX, WINDOWS, ensureSky, ensureWorldTextures } from './textures';
 import { WEATHER_PARAMS, mixParams, noteActiveWeather, resolveWeather, type Weather, type WeatherParams } from './weather';
 
 export type WorldKind = 'outdoor' | 'sky' | 'plain' | 'snowOnly';
@@ -17,6 +19,8 @@ export interface WorldOpts {
   weather?: Weather;
   phase?: DayPhase;
   density?: number;
+  /** moon centre as fractions of W / H (default 0.72, 0.2) */
+  moon?: { x: number; y: number };
   /** snowOnly: base depth for the snow layers */
   depth?: number;
 }
@@ -39,7 +43,7 @@ const D = {
 const PHASE_CHECK_MS = 30_000;
 const FADE_MS = 3000;
 
-interface Tinted { obj: Phaser.GameObjects.Image; layer: number }
+interface Tinted { obj: Phaser.GameObjects.Image; layer: number; mul?: number }
 interface Star { img: Phaser.GameObjects.Image; base: number; tw: number; ph: number }
 
 export class WorldBackdrop {
@@ -57,6 +61,8 @@ export class WorldBackdrop {
   private stars: Star[] = [];
   private moon?: Phaser.GameObjects.Image;
   private moonHalo?: Phaser.GameObjects.Image;
+  private moonHalo2?: Phaser.GameObjects.Image;
+  private moonGlow?: Phaser.GameObjects.Image;
   private sun?: Phaser.GameObjects.Image;
   private aurora?: Aurora;
   private tinted: Tinted[] = [];
@@ -67,6 +73,8 @@ export class WorldBackdrop {
   private plainGlow?: Phaser.GameObjects.Image;
   private snow?: Snow;
   private haze?: Phaser.GameObjects.Image;
+  private skyF = 0.6;
+  private starsDirty = true;
   private wp: WeatherParams;
   private weatherNow: Weather;
   private weatherCheck = 0;
@@ -87,7 +95,7 @@ export class WorldBackdrop {
 
     const k = opts.kind;
     if (k === 'outdoor' || k === 'sky') this.buildSky(k === 'outdoor' ? landscapeTop(hz) : H * 0.78);
-    if (k === 'outdoor') this.buildLandscape(hz);
+    if (k === 'outdoor') { this.buildLandscape(hz); this.buildGroundShade(this.horizonY); }
     if (k === 'plain') this.buildPlain();
     const wantSnow = opts.snow ?? (k !== 'plain');
     if (wantSnow) {
@@ -114,27 +122,36 @@ export class WorldBackdrop {
 
   private buildSky(skyBottomY: number): void {
     const s = this.scene;
-    this.skyA = this.add(s.add.image(0, 0, TEX.sky(this.phaseNow)).setOrigin(0).setDisplaySize(W, H).setDepth(D.sky));
-    this.skyB = this.add(s.add.image(0, 0, TEX.sky(this.phaseNow)).setOrigin(0).setDisplaySize(W, H).setDepth(D.sky + 1).setAlpha(0));
+    this.skyF = Math.round((skyBottomY / H) * 100) / 100;
+    for (const p of PHASES) ensureSky(s, p, this.skyF);
+    this.skyA = this.add(s.add.image(0, 0, this.skyKey(this.phaseNow)).setOrigin(0).setDisplaySize(W, H).setDepth(D.sky));
+    this.skyB = this.add(s.add.image(0, 0, this.skyKey(this.phaseNow)).setOrigin(0).setDisplaySize(W, H).setDepth(D.sky + 1).setAlpha(0));
 
-    this.sun = this.add(s.add.image(W * 0.3, skyBottomY + 30, TEX.sunglow).setDisplaySize(1250, 760)
+    // warm horizon bloom behind the hills (dusk/dawn/night: a peach band under the stars)
+    this.sun = this.add(s.add.image(W * 0.34, skyBottomY - 10, LOOK_TEX.bloom).setDisplaySize(1500, 560)
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(D.sun));
 
     const r = rng(4242);
     const maxY = skyBottomY - 20;
-    for (let i = 0; i < 120; i++) {
-      const y = Math.pow(r(), 1.5) * maxY;
+    for (let i = 0; i < 300; i++) {
+      const y = Math.pow(r(), 1.35) * maxY;
       const x = r() * W;
-      const bright = r() < 0.1;
+      const bright = r() < 0.05;
       const img = this.add(s.add.image(x, y, bright ? 'spark' : 'dot').setDepth(D.stars)
-        .setScale(bright ? 0.2 + r() * 0.16 : 0.045 + r() * 0.08));
+        .setScale(bright ? 0.17 + r() * 0.14 : 0.03 + r() * 0.06));
       const horizonFade = 1 - 0.75 * Math.pow(y / maxY, 1.5);
       this.stars.push({ img, base: (bright ? 0.95 : 0.35 + r() * 0.6) * horizonFade, tw: r() < 0.45 ? 0.0008 + r() * 0.002 : 0, ph: r() * 6.28 });
     }
 
-    this.moonHalo = this.add(s.add.image(W * 0.74, H * 0.2, 'glow').setScale(3.4).setTint(0xdce6ff)
+    const mx = W * (this.opts.moon?.x ?? 0.72), my = H * (this.opts.moon?.y ?? 0.2);
+    // big soft moon: wide cool halo + tight warm halo + disc
+    this.moonHalo = this.add(s.add.image(mx, my, LOOK_TEX.bloom).setDisplaySize(1150, 1150).setTint(0x9fc0ff)
       .setBlendMode(Phaser.BlendModes.ADD).setDepth(D.moon));
-    this.moon = this.add(s.add.image(W * 0.74, H * 0.2, TEX.moon).setScale(0.82).setDepth(D.moon + 1));
+    this.moonHalo2 = this.add(s.add.image(mx, my, LOOK_TEX.bloom).setDisplaySize(420, 420).setTint(0xfff0cc)
+      .setBlendMode(Phaser.BlendModes.ADD).setDepth(D.moon));
+    this.moon = this.add(s.add.image(mx, my, TEX.moon).setScale(0.92).setDepth(D.moon + 1));
+    this.moonGlow = this.add(s.add.image(mx, my, LOOK_TEX.bloom).setDisplaySize(230, 230).setTint(0xfff2d0)
+      .setBlendMode(Phaser.BlendModes.ADD).setDepth(D.moon + 2));
 
     this.aurora = new Aurora(s, D.aurora, skyBottomY);
   }
@@ -151,7 +168,7 @@ export class WorldBackdrop {
       const fillY = y0 + art.h - 1;
       if (fillY < H) {
         const rect = this.add(s.add.image(0, fillY, 'px').setOrigin(0).setDisplaySize(W, H - fillY + 2).setDepth(D.layer[i]));
-        this.tinted.push({ obj: rect, layer: i });
+        this.tinted.push({ obj: rect, layer: i, mul: LAYER_DARK[i] });
       }
       if (i < 3) {
         const m = this.add(s.add.image(0, baseY - 70, TEX.mist).setOrigin(0).setDisplaySize(W, 120).setDepth(D.mist[i]));
@@ -160,7 +177,7 @@ export class WorldBackdrop {
       if (i === 2) {
         this.windows = this.add(s.add.image(0, y0, TEX.windows).setOrigin(0).setDepth(D.windows).setTint(FOCAL.warmWindow));
         for (const w of WINDOWS) {
-          this.windowGlows.push(this.add(s.add.image(w.x, y0 + w.y, 'glow').setScale(0.16).setTint(FOCAL.warmWindow)
+          this.windowGlows.push(this.add(s.add.image(w.x, y0 + w.y, LOOK_TEX.bloom).setScale(0.2).setTint(0xffa13a)
             .setBlendMode(Phaser.BlendModes.ADD).setDepth(D.windows)));
         }
         for (const c of CHIMNEYS.filter((_, i) => i % 2 === 0)) {
@@ -181,6 +198,23 @@ export class WorldBackdrop {
     });
   }
 
+  /** Cool blue shade creeping up the near snow (multiply), so the ground reads as painted volume, not a flat fill. */
+  private buildGroundShade(y: number): void {
+    const s = this.scene;
+    if (!s.textures.exists('world.groundShade')) {
+      const ct = s.textures.createCanvas('world.groundShade', 8, 256);
+      if (ct) {
+        const c = ct.getContext();
+        const g = c.createLinearGradient(0, 0, 0, 256);
+        g.addColorStop(0, 'rgb(255,255,255)'); g.addColorStop(0.35, 'rgb(236,242,255)'); g.addColorStop(1, 'rgb(176,194,232)');
+        c.fillStyle = g; c.fillRect(0, 0, 8, 256);
+        ct.refresh();
+      }
+    }
+    this.add(s.add.image(0, y - 20, 'world.groundShade').setOrigin(0).setDisplaySize(W, H - y + 22)
+      .setBlendMode(Phaser.BlendModes.MULTIPLY).setDepth(D.layer[4] + 1));
+  }
+
   private buildPlain(): void {
     const s = this.scene;
     this.skyA = this.add(s.add.image(0, 0, TEX.plain(this.phaseNow)).setOrigin(0).setDisplaySize(W, H).setDepth(D.sky));
@@ -191,7 +225,7 @@ export class WorldBackdrop {
 
   // ───────────── phase / look ─────────────
 
-  private skyKey(p: DayPhase): string { return this.opts.kind === 'plain' ? TEX.plain(p) : TEX.sky(p); }
+  private skyKey(p: DayPhase): string { return this.opts.kind === 'plain' ? TEX.plain(p) : TEX.sky(p, this.skyF); }
 
   private checkPhase(): void {
     if (this.opts.phase) return;
@@ -218,20 +252,23 @@ export class WorldBackdrop {
   private applyLook(): void {
     const L = this.look;
     const dim = 1 - this.wp.haze * 1.6;
-    for (const t of this.tinted) t.obj.setTint(L.layers[t.layer]);
+    for (const t of this.tinted) t.obj.setTint(t.mul ? lerpColor(L.layers[t.layer], 0x000000, 1 - t.mul) : L.layers[t.layer]);
     for (const m of this.mists) m.img.setTint(L.skyBottom).setAlpha(L.mist * m.k);
     if (this.windows) this.windows.setAlpha(clamp01((L.windowGlow - 0.2) / 0.8));
-    const glowA = clamp01((L.windowGlow - 0.5) / 0.5) * 0.55;
+    const glowA = clamp01((L.windowGlow - 0.5) / 0.5) * 0.7;
     for (const g of this.windowGlows) g.setAlpha(glowA).setVisible(glowA > 0.01);
     for (const e of this.smoke) e.particleTint = L.smokeTint;
-    if (this.sun) this.sun.setTint(L.sunTint).setAlpha(L.sun * 0.75 * dim).setVisible(L.sun > 0.01);
+    if (this.sun) this.sun.setTint(L.sunTint).setAlpha(L.sun * 0.8 * dim).setVisible(L.sun > 0.01);
     if (this.moon && this.moonHalo) {
       this.moon.setAlpha(L.moon * Math.max(0.25, dim)).setVisible(L.moon > 0.01);
-      this.moonHalo.setAlpha(L.moon * 0.32 * dim).setVisible(L.moon > 0.01);
+      this.moonHalo.setAlpha(L.moon * 0.3 * dim).setVisible(L.moon > 0.01);
+      this.moonHalo2?.setAlpha(L.moon * 0.34 * dim).setVisible(L.moon > 0.01);
+      this.moonGlow?.setAlpha(L.moon * 0.32 * dim).setVisible(L.moon > 0.01);
     }
     if (this.plainGlow) this.plainGlow.setAlpha(L.plainGlow * 0.22);
     if (this.haze) this.haze.setTint(L.hazeTint);
     this.aurora?.setLevel(L.aurora * Math.max(0, dim));
+    this.starsDirty = true;
   }
 
   // ───────────── per frame ─────────────
@@ -270,7 +307,10 @@ export class WorldBackdrop {
       noteActiveWeather(this.weatherNow);
     }
 
+    const dirty = this.starsDirty || this.fadeT < 1;
+    this.starsDirty = false;
     for (const s of this.stars) {
+      if (!s.tw && !dirty) continue;
       const tw = s.tw ? 0.55 + 0.45 * Math.sin(time * s.tw + s.ph) : 1;
       const a = s.base * tw * this.look.stars * (1 - this.wp.haze * 2);
       s.img.setAlpha(a).setVisible(a > 0.01);

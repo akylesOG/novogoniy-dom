@@ -9,6 +9,8 @@ import { lerp } from './rng';
 export interface Look {
   skyTop: number;
   skyBottom: number;
+  skyMid: number;
+  horizon: number;
   layers: number[];
   snowTint: number;
   windowGlow: number;
@@ -26,10 +28,10 @@ export interface Look {
 }
 
 const EXTRA: Record<DayPhase, Pick<Look, 'moon' | 'sun' | 'sunTint' | 'mist' | 'plainTop' | 'plainBottom' | 'plainGlow'>> = {
-  day:   { moon: 0,    sun: 0.3,  sunTint: 0xfff3dc, mist: 0.55, plainTop: 0xf3e7da, plainBottom: 0xe2cbb4, plainGlow: 0.25 },
-  dawn:  { moon: 0, sun: 0.75, sunTint: 0xffc4a2, mist: 0.5,  plainTop: 0xe6d2d0, plainBottom: 0xd8b39f, plainGlow: 0.35 },
-  dusk:  { moon: 0,    sun: 0.8,  sunTint: 0xffa47e, mist: 0.45, plainTop: 0x8c7596, plainBottom: 0xc79a86, plainGlow: 0.45 },
-  night: { moon: 1,    sun: 0,    sunTint: 0x9fd8e0, mist: 0.35, plainTop: 0x3a3456, plainBottom: 0x5a4762, plainGlow: 0.5 },
+  day:   { moon: 0,    sun: 0.3,  sunTint: 0xfff0cf, mist: 0.55, plainTop: 0xf3e7da, plainBottom: 0xe2cbb4, plainGlow: 0.25 },
+  dawn:  { moon: 0, sun: 0.75, sunTint: 0xffbe92, mist: 0.5,  plainTop: 0xe6d2d0, plainBottom: 0xd8b39f, plainGlow: 0.35 },
+  dusk:  { moon: 0,    sun: 0.8,  sunTint: 0xff9a5e, mist: 0.45, plainTop: 0x8c7596, plainBottom: 0xc79a86, plainGlow: 0.45 },
+  night: { moon: 1,    sun: 0.42, sunTint: 0xe8854e, mist: 0.35, plainTop: 0x3a3456, plainBottom: 0x5a4762, plainGlow: 0.5 },
 };
 
 export function lookFor(p: DayPhase): Look {
@@ -38,6 +40,8 @@ export function lookFor(p: DayPhase): Look {
   return {
     skyTop: pal.skyTop,
     skyBottom: pal.skyBottom,
+    skyMid: pal.skyMid,
+    horizon: pal.horizon,
     layers: [...pal.layers],
     snowTint: pal.snowTint,
     windowGlow: pal.windowGlow,
@@ -55,6 +59,8 @@ export function mixLook(a: Look, b: Look, t: number): Look {
   return {
     skyTop: c(a.skyTop, b.skyTop),
     skyBottom: c(a.skyBottom, b.skyBottom),
+    skyMid: c(a.skyMid, b.skyMid),
+    horizon: c(a.horizon, b.horizon),
     layers: a.layers.map((v, i) => c(v, b.layers[i])),
     snowTint: c(a.snowTint, b.snowTint),
     windowGlow: n(a.windowGlow, b.windowGlow),

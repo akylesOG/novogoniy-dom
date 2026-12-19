@@ -4,13 +4,15 @@
  */
 import type { DayPhase } from '../core/clock';
 import { W, H } from '../core/style';
+import { brushNoise, ensureLookTextures, paintGradientRect, paintMasked } from '../core/look';
 import { lookFor } from './look';
 import { rng, smooth, clamp01 } from './rng';
 
 export const PHASES: DayPhase[] = ['night', 'dawn', 'day', 'dusk'];
 
 export const TEX = {
-  sky: (p: DayPhase) => `world.sky.${p}`,
+  /** sky gradient keyed by phase + where the horizon sits (fraction of H, 2 decimals) */
+  sky: (p: DayPhase, f = 0.6) => `world.sky.${p}.${Math.round(f * 100)}`,
   plain: (p: DayPhase) => `world.plain.${p}`,
   auroraA: 'world.aurora.a',
   auroraB: 'world.aurora.b',
@@ -73,6 +75,40 @@ function gradientTex(scene: Phaser.Scene, key: string, top: number, bottom: numb
         img.data[i] = base[0] + n;
         img.data[i + 1] = base[1] + n;
         img.data[i + 2] = base[2] + n;
+        img.data[i + 3] = 255;
+      }
+    }
+    c.putImageData(img, 0, 0);
+  });
+}
+
+
+/**
+ * Painterly sky: top → mid → bottom → warm horizon band at fraction `f` of the screen height, eased per segment and
+ * dithered (breaks 8-bit banding). Quarter-width / half-height; GPU linear filtering smooths it when stretched.
+ */
+export function ensureSky(scene: Phaser.Scene, p: DayPhase, f: number): void {
+  const key = TEX.sky(p, f);
+  const L = lookFor(p);
+  const w = Math.ceil(W / 4), h = Math.ceil(H / 2);
+  canvasTex(scene, key, w, h, (c) => {
+    const img = c.createImageData(w, h);
+    const stops: [number, number[]][] = [
+      [0, rgb(L.skyTop)], [f * 0.5, rgb(L.skyMid)], [f * 0.86, rgb(L.skyBottom)], [f, rgb(L.horizon)], [Math.min(1, f + 0.12), rgb(L.skyBottom)], [1, rgb(L.skyBottom)],
+    ];
+    const r = rng(11 + (p.length * 7));
+    for (let y = 0; y < h; y++) {
+      const v = y / (h - 1);
+      let k = 0;
+      while (k < stops.length - 2 && v > stops[k + 1][0]) k++;
+      const [v0, c0] = stops[k], [v1, c1] = stops[k + 1];
+      const t = smooth(clamp01((v - v0) / Math.max(1e-4, v1 - v0)));
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        const n = r() + r() - 1;
+        img.data[i] = c0[0] + (c1[0] - c0[0]) * t + n;
+        img.data[i + 1] = c0[1] + (c1[1] - c0[1]) * t + n;
+        img.data[i + 2] = c0[2] + (c1[2] - c0[2]) * t + n;
         img.data[i + 3] = 255;
       }
     }
@@ -356,11 +392,54 @@ function drawLayer(i: number, c: Ctx, win: Ctx | null): void {
   }
 }
 
+
+/** Multiplier applied to a layer's silhouette at/below its baseline (backdrop tints the fill rect with the same value). */
+export const LAYER_DARK = [0.93, 0.88, 0.86, 0.8, 0.85];
+
+/**
+ * Painterly depth for the white silhouettes: lit crest → darker body (so tint = atmospheric perspective + volume),
+ * dry-brush flecks, and snow clumps on the fir layers.
+ */
+function shadeLayer(i: number, c: Ctx): void {
+  const art = LAYERS[i];
+  const w = W, h = art.h, b = art.base;
+  const k = LAYER_DARK[i];
+  const g = Math.round(k * 255);
+  const top = Math.max(0, b - (i === 3 ? 330 : i === 4 ? 40 : 130));
+  paintMasked(c, w, h, 'multiply', (cc) => {
+    paintGradientRect(cc, 0, 0, w, h, [[0, '#fff'], [top / h, '#fff'], [b / h, `rgb(${g},${g},${g})`], [1, `rgb(${g},${g},${g})`]], 90);
+  });
+  const r = rng(500 + i);
+  if (i === 3) {
+    // snow clumps on the firs: pale clumps with a cool shadow under each
+    const n = 300;
+    paintMasked(c, w, h, 'source-over', (cc) => {
+      for (let j = 0; j < n; j++) {
+        const x = r() * w, y = top + 10 + Math.pow(r(), 0.8) * (b - top - 10);
+        const rx = 2.6 * (0.7 + r() * 0.8), ry = rx * 0.4;
+        cc.fillStyle = 'rgba(30,42,90,0.16)';
+        cc.beginPath(); cc.ellipse(x + 0.5, y + ry * 1.1, rx, ry, 0, 0, Math.PI * 2); cc.fill();
+        cc.fillStyle = 'rgba(255,255,255,0.75)';
+        cc.beginPath(); cc.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); cc.fill();
+      }
+    });
+  }
+  paintMasked(c, w, h, 'source-over', (cc) => {
+    brushNoise(cc, { x: 0, y: top, w, h: h - top }, 0.06, { color: 0x0d1840, seed: 70 + i, density: i === 4 ? 2 : 3.5 });
+  });
+  if (i === 4) {
+    // nearest ground edge: cool hollows and a few warm-lit sparkles on the crest
+    paintMasked(c, w, h, 'multiply', (cc) => {
+      paintGradientRect(cc, 0, b - 40, w, 70, [[0, '#fff'], [0.5, '#e8eefa'], [1, `rgb(${g},${g},${g})`]], 90);
+    });
+  }
+}
+
 /** Create every world texture once per game. Cheap to call repeatedly. */
 export function ensureWorldTextures(scene: Phaser.Scene): void {
+  ensureLookTextures(scene);
   PHASES.forEach((p, k) => {
     const L = lookFor(p);
-    gradientTex(scene, TEX.sky(p), L.skyTop, L.skyBottom, 0.74, 11 + k);
     gradientTex(scene, TEX.plain(p), L.plainTop, L.plainBottom, 1, 21 + k);
   });
   auroraTex(scene, TEX.auroraA, 7, [96, 246, 196], [150, 102, 255]);
@@ -379,15 +458,28 @@ export function ensureWorldTextures(scene: Phaser.Scene): void {
     }
     c.putImageData(img, 0, 0);
   });
-  canvasTex(scene, TEX.moon, 128, 128, (c) => {
-    const g = c.createRadialGradient(56, 56, 4, 64, 64, 44);
-    g.addColorStop(0, '#fffdf4'); g.addColorStop(0.85, '#f3eedf'); g.addColorStop(1, '#e9e2cf');
+  canvasTex(scene, TEX.moon, 256, 256, (c) => {
+    const R = 82;
+    const g = c.createRadialGradient(108, 106, 6, 128, 128, R);
+    g.addColorStop(0, '#fffef6'); g.addColorStop(0.7, '#f6f0dc'); g.addColorStop(1, '#e2dcc6');
     c.fillStyle = g;
-    c.beginPath(); c.arc(64, 64, 42, 0, Math.PI * 2); c.fill();
-    c.fillStyle = 'rgba(200,192,176,0.28)';
-    for (const [x, y, rr] of [[52, 54, 11], [74, 70, 8], [60, 80, 6], [80, 50, 5], [46, 72, 4]]) { c.beginPath(); c.arc(x, y, rr, 0, Math.PI * 2); c.fill(); }
+    c.shadowColor = 'rgba(255,244,214,0.9)'; c.shadowBlur = 14;
+    c.beginPath(); c.arc(128, 128, R, 0, Math.PI * 2); c.fill();
+    c.shadowBlur = 0;
+    c.save();
+    c.beginPath(); c.arc(128, 128, R, 0, Math.PI * 2); c.clip();
+    // painterly maria: soft blotches, cool grey-blue, then a cool shaded limb on the lower-left
+    for (const [x, y, rr, a] of [[104, 108, 22, 0.2], [148, 138, 16, 0.18], [122, 160, 12, 0.16], [156, 100, 10, 0.14], [92, 144, 9, 0.12], [136, 118, 8, 0.1]]) {
+      const m = c.createRadialGradient(x, y, 0, x, y, rr);
+      m.addColorStop(0, `rgba(150,160,176,${a})`); m.addColorStop(1, 'rgba(150,160,176,0)');
+      c.fillStyle = m; c.fillRect(x - rr, y - rr, rr * 2, rr * 2);
+    }
+    const limb = c.createLinearGradient(70, 190, 190, 70);
+    limb.addColorStop(0, 'rgba(120,140,190,0.34)'); limb.addColorStop(0.5, 'rgba(120,140,190,0)');
+    c.fillStyle = limb; c.fillRect(0, 0, 256, 256);
+    c.restore();
   });
-  radialTex(scene, TEX.sunglow, 256, (d) => Math.pow(Math.max(0, 1 - d), 2.2));
+  radialTex(scene, TEX.sunglow, 256, (d) => Math.pow(Math.max(0, 1 - d), 1.9));
   canvasTex(scene, TEX.mist, 8, 128, (c) => {
     const g = c.createLinearGradient(0, 0, 0, 128);
     g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.6, 'rgba(255,255,255,0.85)'); g.addColorStop(1, 'rgba(255,255,255,0)');
@@ -397,7 +489,7 @@ export function ensureWorldTextures(scene: Phaser.Scene): void {
     const winCt = scene.textures.createCanvas(TEX.windows, W, LAYERS[2].h);
     const win = winCt?.getContext() ?? null;
     if (win) win.fillStyle = '#fff';
-    LAYERS.forEach((art, i) => canvasTex(scene, art.key, W, art.h, (c) => drawLayer(i, c, i === 2 ? win : null)));
+    LAYERS.forEach((art, i) => canvasTex(scene, art.key, W, art.h, (c) => { drawLayer(i, c, i === 2 ? win : null); shadeLayer(i, c); }));
     winCt?.refresh();
   }
 }

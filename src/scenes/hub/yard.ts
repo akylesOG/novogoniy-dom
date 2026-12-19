@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import type { DayPhase } from '../../core/clock';
 import { FOCAL, H, PALETTES, W, lerpColor } from '../../core/style';
 import type { HubLayout } from './layout';
+import { type FinishOpts } from '../../core/look';
 import { bake, EXTERIOR_TINT, poly, rrect, type G } from './paint';
 
 const SNOW = FOCAL.snow;
@@ -10,6 +11,19 @@ const SNOW_SH2 = 0xb7c8de;
 const WOOD = 0x9b6442;
 const WOOD_D = 0x6f4329;
 const PICKET = 0xa8744e;
+
+const PROP_FINISH: FinishOpts = {
+  relief: { hi: 0.24, lo: 0.32, hiColor: 0xfff1da, loColor: 0x2b2d70, maxSeg: 40, rim: 5, shadowPx: 12, grain: 0.04 },
+  brush: 0.05,
+  seed: 21,
+};
+const GROUND_FINISH: FinishOpts = {
+  relief: { hi: 0.22, lo: 0.3, hiColor: 0xffffff, loColor: 0x5a6fb8, maxSeg: 46, rim: 4, shadowPx: 10, grain: 0.03 },
+  // snow is blue in shade: the near foreground sinks into cool violet-blue, the area around the house stays light
+  gradient: { stops: [[0, '#fff'], [0.3, 'rgb(246,248,255)'], [0.62, 'rgb(212,224,248)'], [1, 'rgb(170,190,232)']], angle: 90 },
+  brush: 0.05,
+  seed: 33,
+};
 
 /** Depth for something standing on the yard at ground y (y-sorted band 200..600). */
 export const yardDepth = (L: HubLayout, y: number) => 200 + Math.max(0, y - L.groundY) * 0.5;
@@ -120,7 +134,7 @@ export function drawGround(scene: Phaser.Scene, L: HubLayout, phase: DayPhase, s
         g.fillEllipse(p.x - 8 + ((i * 7) % 11), p.y - 2, 26 + t * 30, 7 + t * 5);
       });
     }
-  });
+  }, GROUND_FINISH);
   img.setDepth(150).setTint(groundTint(phase));
   return img;
 }
@@ -300,7 +314,7 @@ export function drawYardProps(scene: Phaser.Scene, L: HubLayout, phase: DayPhase
   const bottom = (id: string) => r[id].y + r[id].h;
   const midx = (id: string) => r[id].x + r[id].w / 2;
   const put = (key: string, x: number, y: number, w: number, h: number, baseY: number, draw: (g: G) => void) =>
-    bake(scene, `hub.${key}.${L.h}`, x, y, w, h, draw).setDepth(yardDepth(L, baseY)).setTint(tint);
+    bake(scene, `hub.${key}.${L.h}`, x, y, w, h, draw, PROP_FINISH).setDepth(yardDepth(L, baseY)).setTint(tint);
 
   put('fence', 0, L.fenceY - 96, W, 112, L.fenceY, (g) => fence(g, L));
   const sb = bottom('sled') - 10, sx = midx('sled');

@@ -30,6 +30,8 @@ export interface BackdropOpts {
   horizon?: number;
   /** force the weather for this backdrop (otherwise setWeather() > ?weather= > time-seeded schedule) */
   weather?: Weather;
+  /** moon centre as fractions of W / H (default 0.72, 0.2) */
+  moon?: { x: number; y: number };
   /** freeze a time-of-day phase instead of following the clock */
   phase?: DayPhase;
 }

@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import type { DayPhase } from '../../core/clock';
 import { lerpColor } from '../../core/style';
+import { paintFinish, type FinishOpts } from '../../core/look';
 
 /**
  * Texture resolution multiplier for baked art (displayed at 1/RES). The canvas backing store is 720 px wide
@@ -15,7 +16,7 @@ export type G = Phaser.GameObjects.Graphics;
  * (cached by key across scene restarts) and return an Image placed exactly over the box.
  */
 export function bake(scene: Phaser.Scene, key: string, x: number, y: number, w: number, h: number,
-  draw: (g: G) => void): Phaser.GameObjects.Image {
+  draw: (g: G) => void, finish?: FinishOpts | ((ctx: CanvasRenderingContext2D, w: number, h: number) => void)): Phaser.GameObjects.Image {
   if (!scene.textures.exists(key)) {
     const g = scene.make.graphics({}, false);
     g.save();
@@ -25,12 +26,23 @@ export function bake(scene: Phaser.Scene, key: string, x: number, y: number, w: 
     g.restore();
     g.generateTexture(key, Math.ceil(w * RES), Math.ceil(h * RES));
     g.destroy();
+    // painterly pass (look.ts): volume shading / gradients / grain on the finished pixels, once
+    const tex = scene.textures.get(key);
+    const src = tex.getSourceImage();
+    if (finish && src instanceof HTMLCanvasElement) {
+      const ctx = src.getContext('2d', { willReadFrequently: true })!;
+      if (typeof finish === 'function') finish(ctx, src.width, src.height);
+      else paintFinish(ctx, src.width, src.height, finish);
+      (tex as Phaser.Textures.CanvasTexture).refresh();
+    }
   }
   return scene.add.image(x, y, key).setOrigin(0, 0).setScale(1 / RES);
 }
 
 export const shade = (c: number, k: number) => lerpColor(c, 0x1d2333, k);
 export const tintUp = (c: number, k: number) => lerpColor(c, 0xffffff, k);
+
+export { paintFinish };
 
 /** Night/dusk multiplier for exterior focal art (STYLE: subtle phase overlay, focal stays saturated). */
 export const EXTERIOR_TINT: Record<DayPhase, number> = {

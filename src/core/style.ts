@@ -45,6 +45,9 @@ export const FOCAL = {
 export interface PhasePalette {
   skyTop: number;
   skyBottom: number;
+  /** painterly sky extras: colour at ~45 % of the sky, and the warm band at the horizon */
+  skyMid: number;
+  horizon: number;
   layers: [number, number, number, number, number];
   snowTint: number;     // tint for falling snow + ground snow
   windowGlow: number;   // 0..1 intensity of warm windows
@@ -53,26 +56,30 @@ export interface PhasePalette {
   uiPill: number;       // translucent pill fill
 }
 
+/**
+ * Painterly cinematic palettes (STYLE §1–2): deep indigo→teal night with a warm peach horizon, orange dusk melting
+ * into blue, soft pale day with warm sun haze. `layers` go from far/hazy/blue to near/dark.
+ */
 export const PALETTES: Record<DayPhase, PhasePalette> = {
   day: {
-    skyTop: 0x8fb8de, skyBottom: 0xe6eef6,
-    layers: [0xd5e3ef, 0xb7cde0, 0x9fbad2, 0x86a6c2, 0x6788a6],
+    skyTop: 0x6fa3d6, skyMid: 0xa4c8e6, skyBottom: 0xd6e6f2, horizon: 0xfff0d2,
+    layers: [0xdfe8f0, 0xc3d5e6, 0xa9c0d8, 0x8aa8c6, 0x6f90b2],
     snowTint: 0xffffff, windowGlow: 0.25, aurora: 0, stars: 0, uiPill: 0x2a3654,
   },
   dawn: {
-    skyTop: 0x7a86c0, skyBottom: 0xf6cdbd,
-    layers: [0xe2c4c4, 0xbfa8be, 0x9a8db0, 0x6f6f98, 0x4a4e78],
-    snowTint: 0xfbeaf0, windowGlow: 0.6, aurora: 0, stars: 0.15, uiPill: 0x2a3060,
+    skyTop: 0x4d5aa8, skyMid: 0x9a86b8, skyBottom: 0xf0b9aa, horizon: 0xffd9a8,
+    layers: [0xe9c8c6, 0xc8a9c0, 0x9f8fb6, 0x77739f, 0x4f5382],
+    snowTint: 0xfbeaf0, windowGlow: 0.6, aurora: 0, stars: 0.2, uiPill: 0x3a3f78,
   },
   dusk: {
-    skyTop: 0x3b3f86, skyBottom: 0xe7a17a,
-    layers: [0xb79bb8, 0x8b80aa, 0x625f92, 0x433f72, 0x2c2a55],
-    snowTint: 0xe8e2f4, windowGlow: 0.85, aurora: 0.1, stars: 0.35, uiPill: 0x231f4a,
+    skyTop: 0x20285f, skyMid: 0x5a4f96, skyBottom: 0xe0867a, horizon: 0xffb877,
+    layers: [0xc7a0b4, 0x9a84aa, 0x6d639a, 0x483f78, 0x2b2756],
+    snowTint: 0xdcd6f0, windowGlow: 0.85, aurora: 0.1, stars: 0.5, uiPill: 0x3b3677,
   },
   night: {
-    skyTop: 0x2a1f5c, skyBottom: 0x2d6f7a,
-    layers: [0x3f8a8f, 0x2f6f7c, 0x285669, 0x213f57, 0x1a2a40],
-    snowTint: 0xc9d8ec, windowGlow: 1, aurora: 1, stars: 1, uiPill: 0x16203a,
+    skyTop: 0x0e1a4a, skyMid: 0x1c4a7a, skyBottom: 0x35808c, horizon: 0xf09a62,
+    layers: [0x4f8399, 0x3c6c88, 0x2d556f, 0x21405a, 0x16293f],
+    snowTint: 0xc4d6f0, windowGlow: 1, aurora: 0.7, stars: 1, uiPill: 0x2b4468,
   },
 };
 

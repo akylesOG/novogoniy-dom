@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import type { DayPhase } from '../../core/clock';
 import { FOCAL, PALETTES } from '../../core/style';
 import type { HubLayout } from './layout';
+import { addLampGlow, addLightSpill, LOOK_TEX, glowSpot, paintMasked, type FinishOpts } from '../../core/look';
 import { bake, EXTERIOR_TINT, poly, rrect, shade, snowCap, snowflake, tintUp, WINDOW_SKY, type G } from './paint';
 
 /** Depths inside the house (scene content band 0..999). */
@@ -26,6 +27,28 @@ const TRIM = 0xf3ebde;         // carved white trim (наличники, при�
 const TRIM_BLUE = 0x4f84c4;
 const SNOW = FOCAL.snow;
 const SNOW_SHADOW = 0xc9d6e8;
+
+/** Painterly finish for the lit cutaway rooms: warm honey highlights, plum shadows, lamp / stove bloom on the walls. */
+const INTERIOR_FINISH = (L: HubLayout): FinishOpts => ({
+  relief: { hi: 0.2, lo: 0.26, hiColor: 0xffe2a8, loColor: 0x5a2c3c, maxSeg: 48, grain: 0.035 },
+  gradient: { stops: [[0, 'rgb(226,200,196)'], [0.35, '#fff'], [1, 'rgb(236,210,190)']], angle: 90 },
+  brush: 0.05,
+  seed: 3,
+  extra: (ctx, w, h) => paintMasked(ctx, w, h, 'source-over', (c) => {
+    const ox = L.houseX0, oy = L.ceilY - 4;
+    glowSpot(c, 257 - ox, L.ceilY + 36 - oy, 140, 0xff9a2a, 0.32);        // kitchen lamp
+    glowSpot(c, 140 - ox, L.floorY - 90 - oy, 80, 0xff7a20, 0.3);       // stove fire
+    glowSpot(c, 262 - ox, L.floorY - 150 - oy, 120, 0xffc880, 0.1);     // window side
+    glowSpot(c, 440 - ox, L.ceilY + 110 - oy, 190, 0xffb060, 0.12);       // tree room warmth
+  }),
+});
+
+const SHELL_FINISH: FinishOpts = {
+  relief: { hi: 0.26, lo: 0.34, hiColor: 0xfff1da, loColor: 0x2b2d70, maxSeg: 44, rim: 6, shadowPx: 18, grain: 0.04 },
+  gradient: { stops: [[0, '#fff'], [0.55, 'rgb(244,240,250)'], [1, 'rgb(196,190,222)']], angle: 90 },
+  brush: 0.06,
+  seed: 9,
+};
 
 // ---------------------------------------------------------------- windows
 function carvedWindow(g: G, cx: number, top: number, w: number, h: number, sky: [number, number], night: boolean): void {
@@ -306,7 +329,7 @@ export function drawInterior(scene: Phaser.Scene, L: HubLayout, phase: DayPhase)
     // soft ceiling shadow for depth
     g.fillStyle(0x3a2418, 0.18);
     g.fillRect(L.kitchen.x0 - 4, C, L.treeRoom.x1 - L.kitchen.x0 + 8, 10);
-  }).setDepth(D.interior);
+  }, INTERIOR_FINISH(L)).setDepth(D.interior);
 }
 
 /** Undecorated fir in a cotton-wrapped bucket (the Tree chore decorates on top of this). */
@@ -336,7 +359,7 @@ export function drawTree(scene: Phaser.Scene, L: HubLayout): Phaser.GameObjects.
     }
     // little top shoot
     poly(g, [cx - 6, F - 208, cx, F - 226, cx + 6, F - 208], FOCAL.pine);
-  }).setDepth(D.tree);
+  }, { relief: { hi: 0.2, lo: 0.34, hiColor: 0xd8ffd0, loColor: 0x0c2a30, maxSeg: 40 }, brush: 0.07, seed: 12 }).setDepth(D.tree);
 }
 
 // ---------------------------------------------------------------- exterior shell
@@ -502,7 +525,7 @@ export function drawShell(scene: Phaser.Scene, L: HubLayout, phase: DayPhase): S
     // snow on the sill log ends
     snowCap(g, L.houseX0 - 8, L.houseX0 + 24, C - 14, 8, SNOW, SNOW_SHADOW);
     snowCap(g, L.houseX1 - 24, L.houseX1 + 8, C - 14, 8, SNOW, SNOW_SHADOW);
-  });
+  }, SHELL_FINISH);
   image.setDepth(D.shell).setTint(EXTERIOR_TINT[phase]);
   return {
     image,
@@ -540,8 +563,8 @@ export function drawWarmLights(scene: Phaser.Scene, L: HubLayout, shell: Shell, 
   g.fillRoundedRect(shell.lantern.x - 10, shell.lantern.y + 9, 20, 5, 2);
 
   const add = (x: number, y: number, sx: number, sy: number, a: number, depth: number = D.shellGlow + 1) => {
-    const im = scene.add.image(x, y, 'glow').setTint(warm).setBlendMode(Phaser.BlendModes.ADD)
-      .setScale(sx, sy).setAlpha(a * glow).setDepth(depth);
+    const im = scene.add.image(x, y, LOOK_TEX.bloom).setTint(0xffa646).setBlendMode(Phaser.BlendModes.ADD)
+      .setScale(sx * 0.62, sy * 0.62).setAlpha(a * glow).setDepth(depth);
     out.push(im);
     return im;
   };
@@ -553,7 +576,15 @@ export function drawWarmLights(scene: Phaser.Scene, L: HubLayout, shell: Shell, 
   add(140, F - 90, 0.9, 0.7, 0.45, D.indoorDeco - 1);
   add(440, C + 120, 2.0, 1.6, 0.22, D.indoorDeco - 1);
   // light spilling out onto the snow in front of the rooms
-  add(L.kitchen.x1, L.groundY + 26, 4.4, 0.7, 0.45, 150);
-  add(shell.lantern.x - 30, L.groundY + 22, 1.6, 0.45, 0.5, 150);
+  add(L.kitchen.x1, L.groundY + 26, 4.4, 0.7, 0.3, 150);
+  // soft cones of window light on the snow (deep orange-yellow, cooler at the edges thanks to the ground shade)
+  const spillK = Math.max(0, (glow - 0.3) / 0.7);
+  const spill = (x: number, w: number, h: number, a: number) => out.push(addLightSpill(scene, x, L.groundY - 6, w, h, 0xff8420, a * spillK, 152));
+  spill(207, 260, 240, 0.8);
+  spill(445, 260, 220, 0.65);
+  spill(633, 150, 190, 0.7);
+  // bloom on the lit attic window + lantern
+  out.push(...addLampGlow(scene, shell.lantern.x, shell.lantern.y + 4, 0xffb04a, 150, { depth: D.shellGlow + 2, alpha: 0.7 * glow, flicker: false }));
+  out.push(...addLampGlow(scene, cx, ay + 22, 0xffb04a, 190, { depth: D.shellGlow + 2, alpha: 0.5 * glow, flicker: false }));
   return out;
 }

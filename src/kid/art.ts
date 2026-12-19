@@ -8,7 +8,7 @@
  *   'leg'  — hip pivot at (0,0), leg toward +y, sole at y=96. Drawn for the SCREEN-LEFT leg (toe toward −x).
  *
  * Every piece is rasterized at RES× for crispness (Wardrobe shows the kid at ~2× scale).
- * Style: flat fills, 1 highlight + 1 shadow per part, no outlines (STYLE.md §2–3).
+ * Style: flat fills + 1 highlight + 1 shadow per part, no outlines; svgDoc() adds soft gradient shading + rim light (STYLE.md §2).
  */
 
 export const RES = 2;
@@ -32,9 +32,27 @@ export const mix = (a: string, b: string, t: number) => {
 export const dark = (c: string, t = 0.2) => mix(c, '#1d2333', t);
 export const light = (c: string, t = 0.25) => mix(c, '#ffffff', t);
 
+/**
+ * Painterly volume for every kid piece in ONE filter (look.ts style): a blurred-alpha height map lit from the upper-left
+ * gives soft rounded shading (light edges, cool shadow sides), and a thin cool rim catches the moonlight on the right.
+ * Flat fills in the art below stay simple; the filter adds the gradient + rim light.
+ */
+const VOLUME_FILTER = `<filter id="kvol" x="-8%" y="-8%" width="116%" height="116%" color-interpolation-filters="sRGB">
+<feGaussianBlur in="SourceAlpha" stdDeviation="5.5" result="hb"/>
+<feDiffuseLighting in="hb" surfaceScale="7" diffuseConstant="1.18" lighting-color="#fff6ea" result="lit"><feDistantLight azimuth="235" elevation="58"/></feDiffuseLighting>
+<feComposite in="SourceGraphic" in2="lit" operator="arithmetic" k1="1" k2="0" k3="0" k4="0" result="shaded"/>
+<feOffset in="SourceAlpha" dx="-2.4" dy="0" result="off"/>
+<feComposite in="SourceAlpha" in2="off" operator="out" result="edge"/>
+<feGaussianBlur in="edge" stdDeviation="1" result="edgeb"/>
+<feFlood flood-color="#cfe0ff" flood-opacity="0.7"/>
+<feComposite in2="edgeb" operator="in" result="rim"/>
+<feComposite in="rim" in2="SourceAlpha" operator="in" result="rimc"/>
+<feMerge><feMergeNode in="shaded"/><feMergeNode in="rimc"/></feMerge>
+</filter>`;
+
 export function svgDoc(a: Art): string {
   const [x, y, w, h] = a.box;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w * RES}" height="${h * RES}" viewBox="${x} ${y} ${w} ${h}">${a.body}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w * RES}" height="${h * RES}" viewBox="${x} ${y} ${w} ${h}"><defs>${VOLUME_FILTER}</defs><g filter="url(#kvol)">${a.body}</g></svg>`;
 }
 
 const SKIN = '#f8d8c2';

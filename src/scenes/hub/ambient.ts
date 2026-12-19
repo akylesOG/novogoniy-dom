@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import type { DayPhase } from '../../core/clock';
 import { FOCAL, PALETTES } from '../../core/style';
+import { addLampGlow, addLightSpill } from '../../core/look';
 import { D } from './house';
 import type { HubLayout } from './layout';
 
@@ -99,7 +100,7 @@ export function streetLampLight(scene: Phaser.Scene, x: number, y: number, phase
   const g = scene.add.graphics().setDepth(depth + 1);
   g.fillStyle(phase === 'day' ? 0xf6e2b4 : FOCAL.warmWindow, 1).fillRoundedRect(x - 10, y - 14, 20, 26, 5);
   g.fillStyle(0x3c4458, 1).fillRect(x - 1.5, y - 14, 3, 26);
-  const a = scene.add.image(x, y, 'glow').setTint(FOCAL.warmWindow).setBlendMode(Phaser.BlendModes.ADD).setScale(1.3).setAlpha(0.8 * glowK).setDepth(depth + 2);
-  const pool = scene.add.image(x - 6, y + 168, 'glow').setTint(FOCAL.warmWindow).setBlendMode(Phaser.BlendModes.ADD).setScale(1.6, 0.4).setAlpha(0.45 * glowK).setDepth(depth - 1);
-  return [a, pool];
+  const halo = addLampGlow(scene, x, y, FOCAL.warmWindow, 230, { depth: depth + 2, alpha: 0.95 * glowK, flicker: false });
+  const pool = addLightSpill(scene, x - 4, y + 10, 300, 200, 0xffa646, 0.42 * glowK, depth - 1);
+  return [...halo, pool];
 }

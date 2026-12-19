@@ -5,6 +5,7 @@ import { t } from '../core/i18n';
 import { install } from '../core/install';
 import { uiRows } from '../core/layout';
 import { store } from '../core/save';
+import { applyCinematicLook, addSnowStreaks } from '../core/look';
 import { W, H } from '../core/style';
 import { fadeIn, fadeTo, label, pill, title } from '../core/ui';
 import { createKidPicker, preloadKid } from '../kid';
@@ -18,7 +19,7 @@ export default class Start extends Phaser.Scene {
 
   create(): void {
     fadeIn(this);
-    addBackdrop(this, { kind: 'outdoor', snow: true, horizon: 0.4 });
+    addBackdrop(this, { kind: 'outdoor', snow: true, horizon: 0.4, moon: { x: 0.74, y: 0.105 } });
     const tl = title(this, W / 2, H * 0.24, t('app.title'), 96).setAlpha(0);
     this.tweens.add({ targets: tl, alpha: 1, y: H * 0.22, duration: 900, ease: 'Sine.easeOut' });
     const hint = pill(this, W / 2, H * 0.45, t('start.tap'), undefined, { fontSize: 34, height: 84, alpha: 0.5 });
@@ -62,6 +63,8 @@ export default class Start extends Phaser.Scene {
       });
     };
     this.input.once('pointerup', onFirstTap);
+    applyCinematicLook(this);
+    addSnowStreaks(this, { density: 0.8 });
     markSceneReady('start');
   }
 
