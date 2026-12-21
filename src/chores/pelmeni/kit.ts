@@ -184,26 +184,39 @@ export function drawBlob(g: Phaser.GameObjects.Graphics, rx: number, ry: number,
     const out: Phaser.Math.Vector2[] = [];
     for (let i = 0; i < 40; i++) {
       const a = (i / 40) * Math.PI * 2;
-      const n = 1 + lump * (0.11 * Math.sin(5 * a + rot) + 0.07 * Math.sin(9 * a - rot * 1.7) + 0.05 * Math.sin(13 * a + 2));
+      const n = 1 + lump * (0.07 * Math.sin(5 * a + rot) + 0.04 * Math.sin(9 * a - rot * 1.7) + 0.02 * Math.sin(13 * a + 2));
       out.push(new Phaser.Math.Vector2(Math.cos(a) * rx * n * k, Math.sin(a) * ry * n * k + dy));
     }
     return out;
   };
-  g.fillStyle(darker(col, 0.25), 1).fillPoints(pts(1, 5), true);
-  g.fillStyle(col, 1).fillPoints(pts(1, 0), true);
-  g.fillStyle(0xffffff, 0.35 + 0.2 * (1 - lump)).fillEllipse(-rx * 0.3, -ry * 0.4, rx * 0.7, ry * 0.32);
+  // soft contact shadow, darker underside, then stacked lighter layers toward the top-left = rounded volume
+  g.fillStyle(0x5a2c3c, 0.18).fillEllipse(4, ry * 0.55, rx * 2.1, ry * 0.9);
+  g.fillStyle(darker(col, 0.28), 1).fillPoints(pts(1, 6), true);
+  g.fillStyle(darker(col, 0.1), 1).fillPoints(pts(1, 2), true);
+  const layers = 7;
+  for (let i = 0; i < layers; i++) {
+    const t = i / (layers - 1);
+    const k = 1 - t * 0.55;
+    const pp = pts(k, 0).map((v) => new Phaser.Math.Vector2(v.x - rx * 0.16 * t, v.y - ry * 0.22 * t));
+    g.fillStyle(t < 0.2 ? darker(col, 0.06) : lighter(col, (t - 0.2) * 0.5), 1).fillPoints(pp, true);
+  }
+  // lumpy creases while raw: thin curved shadow + highlight pairs
   if (lump > 0.05) {
-    g.fillStyle(darker(col, 0.15), lump * 0.8);
-    for (let i = 0; i < 7; i++) {
-      const a = i * 2.3 + rot * 0.5;
-      g.fillEllipse(Math.cos(a) * rx * 0.55, Math.sin(a) * ry * 0.5, 16 * lump + 4, 6 * lump + 2);
+    for (let i = 0; i < 6; i++) {
+      const a = i * 2.3 + rot * 0.5, x = Math.cos(a) * rx * 0.5, y = Math.sin(a) * ry * 0.45;
+      const w = 22 * lump + 6, h = 5 * lump + 2;
+      g.fillStyle(darker(col, 0.2), lump * 0.55).fillEllipse(x, y + 2, w, h);
+      g.fillStyle(lighter(col, 0.35), lump * 0.6).fillEllipse(x - 1, y - 1, w * 0.8, h * 0.6);
     }
   }
+  // satin sheen, grows as the dough gets smooth
+  g.fillStyle(0xffffff, 0.18 + 0.3 * (1 - lump)).fillEllipse(-rx * 0.32, -ry * 0.42, rx * 0.62, ry * 0.26);
+  g.fillStyle(0xffffff, 0.25 + 0.35 * (1 - lump)).fillEllipse(-rx * 0.38, -ry * 0.46, rx * 0.22, ry * 0.09);
+  // light dusting of flour (fine specks, not blobs)
   if (specks > 0) {
-    g.fillStyle(0xffffff, specks);
-    for (let i = 0; i < 14; i++) {
-      const a = i * 1.7 + rot * 0.3, d = 0.2 + ((i * 37) % 70) / 100;
-      g.fillCircle(Math.cos(a) * rx * d, Math.sin(a) * ry * d, 3 + (i % 3) * 2);
+    for (let i = 0; i < 40; i++) {
+      const a = i * 2.39996 + rot * 0.3, d = Math.sqrt(((i * 37) % 97) / 97) * 0.85;
+      g.fillStyle(0xfffdf6, specks * (0.35 + ((i * 13) % 10) / 20)).fillCircle(Math.cos(a) * rx * d, Math.sin(a) * ry * d, 1 + (i % 3) * 0.7);
     }
   }
 }
