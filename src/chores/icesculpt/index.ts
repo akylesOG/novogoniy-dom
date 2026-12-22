@@ -4,9 +4,11 @@ import IceSculptScene from './Scene';
 import strings from './i18n';
 
 /**
- * Ice sculpture on the pond — a place chore (room 'pond'). Pick a design → trace the dotted outline with a chisel →
- * the outside chunks crumble away → polish by rubbing → set it on the stand and light it with coloured lanterns.
- * Saved state: { made: { [design]: times }, gallery: { design, acc, hue }[] (newest first, ≤ 8) }.
+ * Ice sculpture on the pond — a place chore (room 'pond'). Judge grandpa Mikhalych rates each stage:
+ * pick a design (or free carving) → pour water into the mould → saw off big chunks → chisel + mallet on the beat
+ * → rasp the edges smooth → engrave details (unlocks after 1 run) → polish with cloth / blow-torch (unlocks after 3)
+ * → pick lantern colours → photo card flies into the gallery.
+ * Saved state: { made: { [design]: times }, gallery: { design, acc, hue, score? }[] (newest first, ≤ 8), free?: { shape, hue, score? }[] (≤ 4) }.
  */
 const def: ChoreDef = {
   id: 'icesculpt',
@@ -16,7 +18,7 @@ const def: ChoreDef = {
   order: 140,
   scene: IceSculptScene,
   strings,
-  // quality = share of the chisel path that stayed on the line → ≥0.8 ★★★, ≥0.55 ★★, else ★
+  // quality = weighted stage ratings (pour, saw, chisel, rasp, engrave, polish) → ≥0.8 ★★★, ≥0.55 ★★, else ★
   stars: (r) => (r.quality >= 0.8 ? 3 : r.quality >= 0.55 ? 2 : 1),
   resets: 'daily',
   hubBadge: (state) => `🦢 ${collected((state as { made?: unknown } | null)?.made)}/${DESIGNS.length}`,
