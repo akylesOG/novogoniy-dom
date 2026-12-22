@@ -4,8 +4,9 @@ import FishingScene from './Scene';
 import strings from './i18n';
 
 /**
- * Ice fishing on the pond — a place chore (room 'pond'). Drill a hole, drop the line, wait for the float, reel in 3 fish.
- * Saved state: { book: { [species]: timesCaught }, last: Species[] } (the "fish book").
+ * Ice fishing on the pond — a place chore (room 'pond'). A sunset session: drill holes, pick a bait, jig, strike, reel
+ * with a tension meter, then drag each catch into the bucket (small) / crate (big) or let the golden fish go.
+ * Saved state (the "fish book", see Book in Scene.ts): { book: { [species]: timesCaught }, last, best?, finds?, total? }.
  */
 const def: ChoreDef = {
   id: 'fishing',
@@ -15,7 +16,7 @@ const def: ChoreDef = {
   order: 120,
   scene: FishingScene,
   strings,
-  // quality = 1 − 0.15 per fish that got away → ≥0.8 ★★★, ≥0.55 ★★, else ★
+  // quality = session points / goal (sorted fish, big fish, records, fish of the day, wishes) → ≥0.8 ★★★, ≥0.55 ★★, else ★
   stars: (r) => (r.quality >= 0.8 ? 3 : r.quality >= 0.55 ? 2 : 1),
   resets: 'daily',
   hubBadge: (state) => `🐟 ${collected((state as { book?: unknown } | null)?.book)}/${SPECIES.length}`,
