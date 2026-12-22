@@ -1,39 +1,28 @@
 # Gingerbread / Пряники (`pryaniki`)
 
-Kitchen chore, order 16, resets daily, par 180 s (`defaultStars(r, 180)`).
-Hub: the hotspot (`hubRect('pryaniki')`) is the upper part of the stove. When done today, the three decorated cookies
-hang on red ribbons in the kitchen window, gently swaying (`hubDraw`, each painted from the save at 3×).
+Kitchen chore, order 16, resets daily, 3–4 minutes. `dough.ts` (step 1) → `sheet.ts` (2–4) → `Scene.ts` (5–6), one class chain.
+`orders.ts` = family order cards + cutter fitting, `shapes.ts` = polygons + save format, `art.ts` = baked textures.
 
-## Steps & gestures
-1. **Mix** — drag flour, honey (it drizzles), egg and spices into the enamel bowl (any order), then stir circles
-   (`stir`, 2.5 turns): the separate blobs swirl and fade into a smooth honey-coloured dough ball.
-2. **Roll** — swipe up and down over the board; the pin follows the finger, the sheet grows (`roll`).
-3. **Cut** — press a tin cutter in the tray and drag it onto the dough; on release it presses and the shape is cut.
-   Three cookies. Overlapping a previous cut → wobble + hint (quality); off the dough → gentle hint only.
-4. **Bake** — drag the baking tray onto the gas stove: the door opens, the tray slides in, the window glows.
-   Watch the cookies brown through the glass; at "golden" (bake ≥ 0.78) a ding + sparkle + hint. Tap the oven to take
-   them out. Before 0.55 a tap only says "too early". Never burns: after 1.0 browning slows and stops at 1.25
-   ("a touch darker"). Golden window 0.78–1.05 = best.
-5. **Decorate** (the heart) — each cookie comes up big, one by one. Draw with a finger: icing is piped from the bag
-   tip 34 units above the finger (smooth round lines with a soft shadow + glossy highlight, clipped to the cookie
-   shape); a tap = a dot. Tools: piping bags (white; + red/green/blue from the 3rd time), sprinkles (tap scatters
-   five sticks), silver dragées (tap), ↶ undo. "Следующий" / "Готово" moves on.
-6. **Finale** — the cookies arc onto a plate; `complete()` with `{ day, cookies }`.
-
-## Save format (compact)
-`state.cookies: Cookie[]`, see `shapes.ts`: `{ s: shape, b: bake×100, i: [[colour, x0, y0, x1, y1, …], …],
-sp: [x, y, colour, …], d: [x, y, …] }` — coordinates are ints 0…200 (normalized −1…1), strokes are thinned
-(`simplify`), capped at 1500 numbers per cookie. A typical cookie is ~200–600 characters of JSON.
+## Steps (`step` / `sub` in `window.__pryaniki()`)
+1. `pan` drag honey + butter into the pan → `melt` **hold** the stove knob, keep the marker in the green zone (> 0.8 burns a
+   little) → `add` flour, honey, egg → `spice` tap an unnamed jar to sniff it, shake it over the bowl by the recipe card →
+   `stir` → `knead` 9 presses → `chill` drag to the window, `cooling`.
+2. Roll — 33 cells with their own thickness; humps are still thick. Done when every cell ≤ 0.42, cells < 0.08 are too thin.
+3. Cut — 3 to 12 cookies; the cutter snaps to the nearest free place (green tint = fits). `reroll`: scraps are rolled once more.
+4. `tray` → `bake`: the left of the oven is hotter, "Повернуть" turns the tray; pale → golden (0.74–1.12) → dark → burnt.
+5. Decorate 3 cookies (up to 5): icing, «Залить» fill, «Окунуть» glaze dip, sprinkles, dragées, undo. Two order cards;
+   shapes somebody asked for come first. A fulfilled order is a bonus, a free design is never punished.
+6. `choose` tree (`pick` → `thread` → `tie` → `hang`) or gift box (`tissue` → `pack` → `lid` → `bow`).
 
 ## Quality
-`0.45·qBake + 0.3·qCare + 0.25·qDeco` — qBake 1 golden / 0.8 pale / 0.85 darker; qCare = 1 − 0.08·overlapping cuts;
-qDeco = share of cookies with any decoration.
+melt .12, spice .12, roll .14, cut .17, bake .27, deco .18, + .06 per order. ≥ 0.8 ★★★, ≥ 0.55 ★★, else ★. Time does not count.
 
-## Replay variants (by `store.chore('pryaniki').timesDone` before the run)
-- 0: star, fir tree, mitten, house, horse; white icing.
-- 1: + snowflake cutter · 2: + bell cutter **and** coloured icing (red, green, blue) · 3: + matryoshka · 4: + rocket.
-- Each unlock shows a gold "Новое!" banner at the start and a "Новое!" tag on the new cutter / colour.
+## Unlocks (by `timesDone`)
+Cutters: snowflake 1, heart 2, matryoshka 3, rocket 4. Icing: white, red, green 0; blue 1, gold 2, pink 3. Orders: `ORDERS[].min`.
+
+## Save
+`state = { day, cookies: Cookie[], tree?: Cookie[] (last 3 hung, stay on the tree), box?: boolean }`. Cookie (see `shapes.ts`):
+`{ s, b, i, sp, d, f?, dp? }`, coordinates 0…200. Old saves have only `day` + `cookies`. Icing indices are saved: only append.
 
 ## Test
-`node scripts/e2e/pryaniki.mjs [--lang en] [--time 22:00] [--runs 3]` — three runs (new cutter, then colours),
-screenshots `tests/shots/e2e/pryaniki-*.png`. `window.__pryaniki()` exposes step, sub-state and targets.
+`node scripts/e2e/pryaniki.mjs [--lang en] [--runs 3] [--safari] [--slow]`. URL: `?pryFast=1` short timers, `?pryAll=1` everything unlocked.

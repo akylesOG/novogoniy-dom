@@ -2,14 +2,15 @@
  * Cookie-cutter shapes as polygons in a normalized box (x, y ∈ −1…1, y down). Pure data + geometry, no Phaser.
  * Base cutters are always there; the rest unlock with replays (timesDone).
  */
-export type ShapeId = 'star' | 'fir' | 'mitten' | 'house' | 'horse' | 'snowflake' | 'bell' | 'matryoshka' | 'rocket';
+export type ShapeId = 'star' | 'fir' | 'mitten' | 'house' | 'horse' | 'snowflake' | 'bell' | 'matryoshka' | 'rocket' | 'angel' | 'heart';
 export type P = [number, number];
 
-export const BASE: ShapeId[] = ['star', 'fir', 'mitten', 'house', 'horse'];
+export const BASE: ShapeId[] = ['star', 'fir', 'house', 'mitten', 'horse', 'angel', 'bell'];
 /** Extra cutters and the run (timesDone before the run) from which each is available. */
-export const UNLOCKS: [ShapeId, number][] = [['snowflake', 1], ['bell', 2], ['matryoshka', 3], ['rocket', 4]];
-/** Coloured icing is available from this run on. */
-export const COLOR_ICING_RUN = 2;
+export const UNLOCKS: [ShapeId, number][] = [['snowflake', 1], ['heart', 2], ['matryoshka', 3], ['rocket', 4]];
+/** Run from which each icing colour (index into ICING) is available. */
+export const COLOR_RUN = [0, 0, 0, 1, 2, 3];
+export const colorsFor = (run: number): number[] => COLOR_RUN.flatMap((r, i) => (run >= r ? [i] : []));
 
 export function cuttersFor(run: number): { id: ShapeId; isNew: boolean }[] {
   return [
@@ -51,6 +52,11 @@ function snowflake(): P[] {
   return out;
 }
 
+const heart = (): P[] => Array.from({ length: 48 }, (_, i): P => {
+  const a = (i / 48) * Math.PI * 2;
+  return [Math.sin(a) ** 3 * 0.96, -(13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) / 16.5 - 0.1];
+});
+
 export const SHAPES: Record<ShapeId, P[]> = {
   star: starPts(5, 1, 0.5, -Math.PI / 2, 0.08),
   fir: [[0, -1], [0.38, -0.52], [0.2, -0.5], [0.62, 0.02], [0.4, 0.04], [0.86, 0.58], [0.2, 0.6], [0.2, 0.98], [-0.2, 0.98], [-0.2, 0.6], [-0.86, 0.58], [-0.4, 0.04], [-0.62, 0.02], [-0.2, -0.5], [-0.38, -0.52]],
@@ -63,8 +69,20 @@ export const SHAPES: Record<ShapeId, P[]> = {
     || (y >= -0.3 && y <= 0.72 && Math.abs(x) <= 0.5 + 0.42 * ((y + 0.3) / 1.02) ** 2)
     || inEll(x, y, 0, 0.7, 0.96, 0.15) || inEll(x, y, 0, 0.86, 0.17, 0.13), 0, 0.1, 96),
   matryoshka: radial((x, y) => inEll(x, y, 0, -0.52, 0.44, 0.44) || inEll(x, y, 0, 0.34, 0.68, 0.64), 0, -0.1),
+  angel: radial((x, y) => inEll(x, y, 0, -0.68, 0.26, 0.28) || inEll(x, y, -0.56, -0.2, 0.42, 0.27) || inEll(x, y, 0.56, -0.2, 0.42, 0.27)
+    || (y >= -0.5 && y <= 0.94 && Math.abs(x) <= 0.2 + 0.46 * ((y + 0.5) / 1.44)), 0, -0.18, 96),
+  heart: heart(),
   rocket: [[0, -1], [0.24, -0.72], [0.32, -0.26], [0.32, 0.36], [0.62, 0.7], [0.62, 0.96], [0.26, 0.78], [0.14, 0.98], [-0.14, 0.98], [-0.26, 0.78], [-0.62, 0.96], [-0.62, 0.7], [-0.32, 0.36], [-0.32, -0.26], [-0.24, -0.72]],
 };
+
+/** Where the ribbon hole goes (normalized). */
+export const holeOf = (id: ShapeId): P => (({ horse: [0.6, -0.6], heart: [0, -0.3], bell: [0, -0.62], angel: [0, -0.68] } as Partial<Record<ShapeId, P>>)[id] ?? [0, -0.7]);
+
+/** Polygon area in normalized units². */
+export function areaOf(id: ShapeId): number {
+  const p = SHAPES[id];
+  return Math.abs(p.reduce((a, [x, y], i) => { const [u, v] = p[(i + 1) % p.length]; return a + x * v - u * y; }, 0)) / 2;
+}
 
 export function inside(id: ShapeId, x: number, y: number): boolean {
   const poly = SHAPES[id];
@@ -76,8 +94,8 @@ export function inside(id: ShapeId, x: number, y: number): boolean {
   return c;
 }
 
-/** Icing colours: 0 = white (always), 1..3 = red, green, blue (from COLOR_ICING_RUN). */
-export const ICING = [0xfffbf2, 0xe0505a, 0x52ad6a, 0x5b8fe0];
+/** Icing colours: white, red, green, blue, gold, pink. Indices are saved: only append. */
+export const ICING = [0xfffbf2, 0xe0505a, 0x52ad6a, 0x5b8fe0, 0xf2b93a, 0xf29ab8];
 export const SPRINKLE = [0xe0505a, 0xf2c14e, 0x52ad6a, 0x5b8fe0, 0xf6a6c0, 0xffffff];
 
 /**
@@ -85,7 +103,7 @@ export const SPRINKLE = [0xe0505a, 0xf2c14e, 0x52ad6a, 0x5b8fe0, 0xf6a6c0, 0xfff
  *   s  shape, b  bake level ×100, i  icing strokes [colour, x0, y0, x1, y1, …] (one point = a dot),
  *   sp sprinkles [x, y, colour, …], d  silver dragées [x, y, …]
  */
-export interface Cookie { s: ShapeId; b: number; i: number[][]; sp: number[]; d: number[]; /** full-cookie icing fill: colour index */ f?: number }
+export interface Cookie { s: ShapeId; b: number; i: number[][]; sp: number[]; d: number[]; /** full-cookie icing fill: colour index */ f?: number; /** glaze dip: [colour, y level]; everything below the level is glazed */ dp?: [number, number] }
 
 export const enc = (v: number) => Math.round(Math.max(-1, Math.min(1, v)) * 100 + 100);
 export const dec = (v: number) => (v - 100) / 100;

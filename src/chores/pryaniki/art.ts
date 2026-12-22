@@ -6,9 +6,11 @@ import { ICING, SHAPES, SPRINKLE, dec, type Cookie, type ShapeId } from './shape
 export const DOUGH_RAW = 0xe4c08a;
 const GOLD = 0xcd8a45;
 const DARK = 0xa0602a;
+const BURNT = 0x4f2c1c;
 
-/** Cookie color for a bake level (0 raw … 0.9 golden … 1.25 a bit darker). */
+/** Cookie color for a bake level (0 raw … 0.9 golden … 1.25 dark … 1.6 burnt). */
 export function bakeColor(p: number): number {
+  if (p > 1.25) return lerpColor(DARK, BURNT, Math.min(1, (p - 1.25) / 0.35));
   return p <= 0.9 ? lerpColor(DOUGH_RAW, GOLD, Math.max(0, p) / 0.9) : lerpColor(GOLD, DARK, Math.min(1, (p - 0.9) / 0.35));
 }
 
@@ -85,6 +87,19 @@ export function paintDeco(c: Ctx, ck: Cookie, cx: number, cy: number, R: number)
     gl.addColorStop(0, 'rgba(255,255,255,0.4)'); gl.addColorStop(1, 'rgba(255,255,255,0)');
     c.fillStyle = gl; c.fillRect(cx - R, cy - R, R * 2, R * 2);
   }
+  if (Array.isArray(ck.dp)) { // glaze dip: wavy top edge, gloss
+    const fc = ICING[ck.dp[0]] ?? ICING[0], ly = Y(ck.dp[1]);
+    const wave = (dy: number) => {
+      c.beginPath(); c.moveTo(cx - R * 1.2, cy + R * 1.3); c.lineTo(cx - R * 1.2, ly + dy);
+      for (let i = 0; i < 8; i++) { const x = cx - R * 1.2 + i * R * 0.3; c.quadraticCurveTo(x + R * 0.15, ly + dy + (i % 2 ? 16 : -12) * k, x + R * 0.3, ly + dy); }
+      c.lineTo(cx + R * 1.2, cy + R * 1.3); c.closePath();
+    };
+    wave(-3 * k); fill(c, darker(fc, 0.35), 0.5);
+    wave(0); fill(c, fc);
+    const dg = c.createLinearGradient(0, ly, 0, cy + R);
+    dg.addColorStop(0, 'rgba(255,255,255,0.45)'); dg.addColorStop(0.3, 'rgba(255,255,255,0)'); dg.addColorStop(1, 'rgba(70,30,60,0.22)');
+    wave(0); c.fillStyle = dg; c.fill();
+  }
   strokes(0, 3 * k, w + 2 * k, (ci) => rgba(darker(ICING[ci] ?? ICING[0], 0.35), 0.45));
   strokes(0, 0, w, (ci) => rgba(ICING[ci] ?? ICING[0]));
   strokes(1 * k, 2.4 * k, w * 0.5, (ci) => rgba(darker(ICING[ci] ?? ICING[0], 0.18), 0.35));
@@ -159,24 +174,49 @@ export function paintPryanikiArt(scene: Phaser.Scene): void {
     ell(c, 40, 52, 31, 40); fill(c, 0xfaf1e2);
     ell(c, 30, 36, 8, 12); fill(c, 0xffffff, 0.8);
   });
-  // saucer of spices: cinnamon sticks + star anise: 150×90
-  paint(scene, 'pryaniki.spice', 150, 96, (c) => {
-    ell(c, 75, 64, 70, 24); fill(c, 0x9aa7b8, 0.5);
-    ell(c, 75, 60, 70, 24); fill(c, 0xfbfaf6);
-    ell(c, 75, 60, 54, 17); fill(c, 0xe7e2d8);
-    ell(c, 70, 58, 40, 10); fill(c, 0xa0602a);
-    for (const [x, y, a] of [[60, 44, -0.25], [84, 40, 0.15]] as const) {
-      c.save(); c.translate(x, y); c.rotate(a);
-      rr(c, -36, -7, 72, 14, 7); fill(c, 0x8a4a22);
-      rr(c, -36, -7, 72, 5, 3); fill(c, 0xb86a35);
-      c.restore();
-    }
-    c.save(); c.translate(102, 58);
-    c.beginPath();
-    for (let i = 0; i < 16; i++) { const a = (i * Math.PI) / 8, r = i % 2 ? 6 : 17; c.lineTo(Math.cos(a) * r, Math.sin(a) * r * 0.75); }
-    c.closePath(); fill(c, 0x6e3b1d);
-    ell(c, 0, 0, 4, 3); fill(c, 0xc9874a);
-    c.restore();
+  // three spice shakers (cinnamon, ginger, clove): 100×140
+  ([['cinnamon', 0x9a5426], ['ginger', 0xe2b45c], ['clove', 0x5a3020]] as const).forEach(([id, col]) => paint(scene, `pryaniki.jar.${id}`, 100, 144, (c) => {
+    rr(c, 12, 34, 76, 104, 20); fill(c, 0xc6dadd, 0.9);
+    rr(c, 18, 58, 64, 74, 15); fill(c, col);
+    ell(c, 50, 60, 31, 7); fill(c, lighter(col, 0.25));
+    rr(c, 24, 44, 9, 76, 5); fill(c, 0xffffff, 0.6);
+    rr(c, 28, 84, 48, 34, 8); fill(c, 0xfff6e2);
+    if (id === 'cinnamon') for (const y of [94, 104]) { rr(c, 34, y - 4, 36, 8, 4); fill(c, 0x9a5426); rr(c, 34, y - 4, 36, 3, 2); fill(c, 0xc98a50); }
+    if (id === 'ginger') for (const [x, y, a, b] of [[48, 102, 12, 7], [60, 97, 8, 6], [41, 95, 6, 6]]) { ell(c, x, y, a, b); fill(c, 0xcf9a48); }
+    if (id === 'clove') for (const x of [42, 52, 62]) { rr(c, x - 2, 96, 4, 16, 2); fill(c, 0x5a3020); ell(c, x, 95, 5, 5); fill(c, 0x7a4630); }
+    rr(c, 8, 10, 84, 30, 12); fill(c, FOCAL.ornamentRed);
+    for (let i = 0; i < 5; i++) { ell(c, 22 + i * 14, 18, 3, 2.4); fill(c, 0x5e1f28); }
+  }));
+  // butter on a saucer: 130×90
+  paint(scene, 'pryaniki.butter', 136, 96, (c) => {
+    ell(c, 68, 68, 64, 22); fill(c, 0xbfc9d6); ell(c, 68, 63, 64, 22); fill(c, 0xfbfaf6);
+    rr(c, 26, 26, 84, 40, 9); fill(c, 0xe8bf52); rr(c, 26, 20, 84, 30, 9); fill(c, 0xffe28a);
+    rr(c, 34, 24, 60, 7, 4); fill(c, 0xffffff, 0.6);
+  });
+  // saucepan seen from above-front: 400×180, inside ellipse center (150, 48)
+  paint(scene, 'pryaniki.pan', 400, 180, (c) => {
+    rr(c, 280, 50, 114, 24, 12); fill(c, 0x5e3b27); rr(c, 286, 53, 98, 7, 4); fill(c, 0xb98458);
+    c.beginPath(); c.moveTo(12, 48); c.lineTo(28, 150); c.quadraticCurveTo(150, 186, 272, 150); c.lineTo(288, 48); c.closePath(); fill(c, 0x3f6fb0);
+    for (const [x, y] of [[80, 118], [150, 130], [220, 118]]) for (let i = 0; i < 5; i++) { const a = i * 1.257; ell(c, x + Math.cos(a) * 9, y + Math.sin(a) * 9, 6, 6); fill(c, 0xfdf6e6); }
+    ell(c, 150, 48, 140, 40); fill(c, 0xf3ecdf); ell(c, 150, 50, 128, 33); fill(c, 0x8f97a4);
+  });
+  // stove top with a burner: 620×150
+  paint(scene, 'pryaniki.stove', 620, 170, (c) => {
+    rr(c, 6, 18, 608, 146, 34); fill(c, 0xc9bfae); rr(c, 6, 8, 608, 142, 34); fill(c, 0xf3ecdf);
+    ell(c, 310, 74, 178, 46); fill(c, 0x3a3f48); ell(c, 310, 70, 120, 28); fill(c, 0x676f7d);
+    for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; c.beginPath(); c.moveTo(310 + Math.cos(a) * 60, 70 + Math.sin(a) * 15); c.lineTo(310 + Math.cos(a) * 172, 72 + Math.sin(a) * 43); c.lineWidth = 9; c.strokeStyle = rgba(0x23272f); c.stroke(); }
+  });
+  // big stove knob: 150×150
+  paint(scene, 'pryaniki.knob', 150, 156, (c) => {
+    ell(c, 75, 82, 70, 70); fill(c, 0x5e3b27, 0.4); ell(c, 75, 75, 70, 70); fill(c, 0xf3ecdf); ell(c, 75, 75, 54, 54); fill(c, 0x2e3440);
+    c.beginPath(); c.moveTo(75, 38); c.bezierCurveTo(112, 72, 104, 108, 75, 110); c.bezierCurveTo(44, 108, 42, 82, 62, 66); c.quadraticCurveTo(76, 58, 75, 38); fill(c, 0xff9a3c);
+    c.beginPath(); c.moveTo(76, 72); c.bezierCurveTo(94, 88, 88, 106, 75, 106); c.bezierCurveTo(60, 104, 62, 88, 76, 72); fill(c, 0xffe08a);
+  });
+  // dough ball wrapped for the cold: 220×150
+  paint(scene, 'pryaniki.ball', 220, 150, (c) => {
+    ell(c, 110, 88, 96, 56); fill(c, darker(DOUGH_RAW, 0.3)); ell(c, 110, 78, 96, 56); fill(c, DOUGH_RAW);
+    ell(c, 92, 60, 56, 26); fill(c, lighter(DOUGH_RAW, 0.35)); ell(c, 78, 50, 24, 9); fill(c, 0xffffff, 0.55);
+    const r = rng(5); for (let i = 0; i < 40; i++) { const a = r() * 6.28, d = Math.sqrt(r()) * 0.85; ell(c, 110 + Math.cos(a) * d * 92, 78 + Math.sin(a) * d * 52, 2, 1.5); fill(c, 0x9a5a2a, 0.5); }
   });
   // wooden spoon: 280×70, bowl on the left
   paint(scene, 'pryaniki.spoon', 290, 70, (c) => {
@@ -186,19 +226,16 @@ export function paintPryanikiArt(scene: Phaser.Scene): void {
     ell(c, 50, 34, 42, 22); fill(c, 0xd9a066);
     ell(c, 40, 28, 16, 6); fill(c, 0xffffff, 0.35);
   });
-  // baking tray: 470×150
-  paint(scene, 'pryaniki.tray', 470, 156, (c) => {
-    rr(c, 4, 12, 462, 140, 22); fill(c, 0x2c3038);
-    rr(c, 4, 6, 462, 136, 22); fill(c, 0x5a616d);
-    rr(c, 18, 18, 434, 112, 14); fill(c, 0x3f4550);
-    rr(c, 26, 10, 418, 6, 3); fill(c, 0xffffff, 0.35);
-    // parchment
-    const tg = c.createLinearGradient(0, 6, 470, 142);
+  // baking tray with parchment: 560×250
+  paint(scene, 'pryaniki.tray', 560, 256, (c) => {
+    rr(c, 4, 12, 552, 240, 26); fill(c, 0x2c3038);
+    rr(c, 4, 6, 552, 236, 26); fill(c, 0x5a616d);
+    const tg = c.createLinearGradient(0, 6, 560, 242);
     tg.addColorStop(0, 'rgba(255,255,255,0.5)'); tg.addColorStop(0.35, 'rgba(255,255,255,0)'); tg.addColorStop(0.6, 'rgba(255,255,255,0.22)'); tg.addColorStop(1, 'rgba(30,30,60,0.3)');
-    rr(c, 4, 6, 462, 136, 22); c.fillStyle = tg; c.fill();
-    rr(c, 4, 6, 462, 136, 22); c.lineWidth = 2; c.strokeStyle = rgba(0xdfe6ee, 0.7); c.stroke();
-    rr(c, 30, 26, 410, 96, 8); fill(c, 0xf3e6c8);
-    rr(c, 30, 26, 410, 10, 5); fill(c, 0xffffff, 0.4);
+    rr(c, 4, 6, 552, 236, 26); c.fillStyle = tg; c.fill();
+    c.lineWidth = 2; c.strokeStyle = rgba(0xdfe6ee, 0.7); c.stroke();
+    rr(c, 26, 24, 508, 200, 12); fill(c, 0xf3e6c8);
+    rr(c, 26, 24, 508, 10, 5); fill(c, 0xffffff, 0.4);
   });
   // gas stove front (no door): 500×400; oven opening (window area of the door) handled by the door texture
   paint(scene, 'pryaniki.oven', 500, 400, (c) => {
@@ -226,12 +263,12 @@ export function paintPryanikiArt(scene: Phaser.Scene): void {
     rr(c, 430, 384, 40, 14, 6); fill(c, 0x4a4f5a);
     rr(c, 22, 40, 14, 330, 7); fill(c, 0xffffff, 0.55);
   });
-  // oven door: 410×250, hinge at the bottom; window (300×120) at (55,70)
+  // oven door: 410×250, hinge at the bottom; window (330×160) at (40,60)
   paint(scene, 'pryaniki.ovenDoor', 410, 250, (c) => {
     rr(c, 2, 8, 406, 240, 22); fill(c, 0xd6ccbb);
     rr(c, 2, 2, 406, 238, 22); fill(c, 0xf7f1e6);
-    rr(c, 50, 64, 310, 134, 22); fill(c, 0x9e9384);
-    rr(c, 55, 70, 300, 122, 18); fill(c, 0x231b1f);
+    rr(c, 34, 54, 342, 172, 24); fill(c, 0x9e9384);
+    rr(c, 40, 60, 330, 160, 20); fill(c, 0x231b1f);
     // handle bar
     rr(c, 60, 18, 290, 22, 11); fill(c, 0x8f99a6);
     rr(c, 66, 20, 278, 8, 4); fill(c, 0xffffff, 0.7);
@@ -239,9 +276,9 @@ export function paintPryanikiArt(scene: Phaser.Scene): void {
     rr(c, 324, 34, 16, 18, 4); fill(c, 0x8f99a6);
   });
   // glass glare on the oven window (drawn above the cookies inside)
-  paint(scene, 'pryaniki.glare', 300, 122, (c) => {
-    c.beginPath(); c.moveTo(40, 0); c.lineTo(90, 0); c.lineTo(40, 122); c.lineTo(-10, 122); c.closePath(); fill(c, 0xffffff, 0.12);
-    c.beginPath(); c.moveTo(110, 0); c.lineTo(126, 0); c.lineTo(76, 122); c.lineTo(60, 122); c.closePath(); fill(c, 0xffffff, 0.1);
+  paint(scene, 'pryaniki.glare', 330, 160, (c) => {
+    c.beginPath(); c.moveTo(40, 0); c.lineTo(90, 0); c.lineTo(28, 160); c.lineTo(-22, 160); c.closePath(); fill(c, 0xffffff, 0.12);
+    c.beginPath(); c.moveTo(110, 0); c.lineTo(126, 0); c.lineTo(64, 160); c.lineTo(48, 160); c.closePath(); fill(c, 0xffffff, 0.1);
   });
   // piping bags, one per icing colour: 130×170, tip at (16, 160)
   ICING.forEach((col, i) => paint(scene, `pryaniki.bag.${i}`, 130, 170, (c) => {
@@ -285,6 +322,54 @@ export function paintPryanikiArt(scene: Phaser.Scene): void {
     c.beginPath(); c.ellipse(260, 116, 216, 84, 0, 0, Math.PI * 2); c.lineWidth = 2.5; c.strokeStyle = rgba(FOCAL.gold); c.stroke();
     ell(c, 260, 120, 160, 60); fill(c, 0xeceae4);
     ell(c, 260, 116, 158, 58); fill(c, 0xfbfaf6);
+  });
+}
+
+/** Props of the last step (ribbon / gift box), painted when decorating starts. */
+export function paintFinaleArt(scene: Phaser.Scene): void {
+  // fir branch from the top-left: 700×300
+  paint(scene, 'pryaniki.branch', 700, 300, (c) => {
+    c.lineWidth = 16; c.strokeStyle = rgba(0x6e4529); c.beginPath(); c.moveTo(0, 60); c.quadraticCurveTo(340, 60, 640, 170); c.stroke();
+    const r = rng(9);
+    for (let pass = 0; pass < 3; pass++) for (let i = 0; i < 90; i++) {
+      const t = i / 90, x = t * 640, y = 60 + 110 * t * t, s = i % 2 ? 1 : -1, l = (70 + r() * 50) * (1 - t * 0.45) * (1 - pass * 0.2);
+      c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + l * 0.5, y + s * l * 0.35, x + l * 0.75, y + s * l * 0.85 + 10);
+      c.lineWidth = 7 - pass; c.strokeStyle = rgba([0x1d4a3a, 0x2f6b4f, 0x5a9a68][pass]); c.stroke();
+    }
+    for (let i = 0; i < 9; i++) { ell(c, 40 + i * 62, 34 + i * i * 1.5, 34, 9); fill(c, 0xf4f7fb, 0.9); }
+  });
+  paint(scene, 'pryaniki.boxBack', 420, 130, (c) => {
+    c.beginPath(); c.moveTo(20, 120); c.lineTo(50, 12); c.lineTo(370, 12); c.lineTo(400, 120); c.closePath(); fill(c, 0x8d2733);
+    c.beginPath(); c.moveTo(40, 120); c.lineTo(64, 24); c.lineTo(356, 24); c.lineTo(380, 120); c.closePath(); fill(c, 0x6b1d29);
+  });
+  const snowdots = (c: Ctx, w: number, h: number, n: number) => { const r = rng(21); for (let i = 0; i < n; i++) { ell(c, 16 + r() * (w - 32), 14 + r() * (h - 28), 4, 4); fill(c, 0xfff2dc, 0.85); } };
+  paint(scene, 'pryaniki.boxFront', 420, 180, (c) => { rr(c, 14, 4, 392, 170, 16); fill(c, FOCAL.ornamentRed); snowdots(c, 420, 180, 34); rr(c, 186, 4, 48, 170, 4); fill(c, FOCAL.gold); rr(c, 14, 4, 392, 9, 4); fill(c, 0xffffff, 0.35); });
+  paint(scene, 'pryaniki.lid', 440, 150, (c) => {
+    c.beginPath(); c.moveTo(6, 90); c.lineTo(44, 8); c.lineTo(396, 8); c.lineTo(434, 90); c.closePath(); fill(c, 0xe65a62);
+    rr(c, 6, 88, 428, 56, 12); fill(c, FOCAL.ornamentRed); snowdots(c, 440, 150, 24);
+    rr(c, 194, 8, 52, 136, 3); fill(c, FOCAL.gold);
+  });
+  paint(scene, 'pryaniki.tissue', 340, 150, (c) => {
+    const r = rng(3);
+    for (let k = 0; k < 3; k++) {
+      c.beginPath(); c.moveTo(6 + k * 10, 146);
+      for (let i = 0; i <= 10; i++) c.lineTo(10 + i * 32, (i % 2 ? 10 : 46) + k * 26 + r() * 16);
+      c.lineTo(334 - k * 10, 146); c.closePath(); fill(c, [0xdfe9f4, 0xf4f8fc, 0xffffff][k]);
+    }
+  });
+  paint(scene, 'pryaniki.bow', 220, 130, (c) => {
+    for (const s of [-1, 1]) {
+      c.beginPath(); c.moveTo(110, 62); c.lineTo(110 + s * 60, 126); c.lineTo(110 + s * 30, 124); c.closePath(); fill(c, 0xd29a26);
+      c.beginPath(); c.moveTo(110, 58); c.bezierCurveTo(110 + s * 40, -12, 110 + s * 116, -2, 110 + s * 102, 56); c.bezierCurveTo(110 + s * 92, 100, 110 + s * 36, 88, 110, 58); fill(c, FOCAL.gold);
+      ell(c, 110 + s * 62, 50, 24, 15); fill(c, 0xc08a20);
+    }
+    rr(c, 90, 38, 40, 44, 14); fill(c, 0xffdc80);
+  });
+  // needle end of the ribbon: 90×90
+  paint(scene, 'pryaniki.spool', 120, 120, (c) => {
+    ell(c, 60, 66, 52, 48); fill(c, 0x8d2733); ell(c, 60, 58, 52, 48); fill(c, FOCAL.ornamentRed);
+    for (const q of [40, 30, 20]) { ell(c, 60, 58, q, q * 0.9); c.lineWidth = 3; c.strokeStyle = rgba(0xa8303c); c.stroke(); }
+    ell(c, 60, 58, 14, 13); fill(c, 0xe9c48a);
   });
 }
 

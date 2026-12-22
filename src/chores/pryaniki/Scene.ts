@@ -1,515 +1,59 @@
 import Phaser from 'phaser';
-import { ChoreScene } from '../../core/ChoreScene';
-import { audio } from '../../core/audio';
 import { dayKey } from '../../core/clock';
-import { makeDraggable, stir, swipe } from '../../core/input';
+import { makeDraggable } from '../../core/input';
 import { store } from '../../core/save';
 import { FOCAL, H, W, lerpColor } from '../../core/style';
 import { pill, type Pill } from '../../core/ui';
-import { addKitchen } from '../_shared/kitchen';
-import { addLampGlow, applyCinematicLook } from '../../core/look';
-import { BOWL, drawBlob, drawSheet, newBadge, newTag, steam, tapRouter } from '../pelmeni/kit';
-import { DOUGH_RAW, bakeColor, cookieKey, cutterKey, paintDeco, paintFinished, paintPryanikiArt } from './art';
-import {
-  COLOR_ICING_RUN, SHAPES, cuttersFor, enc, inside, simplify, type Cookie, type P, type ShapeId,
-} from './shapes';
+import { BOWL, newTag } from '../pelmeni/kit';
+import { cookieKey, paintDeco, paintFinaleArt, paintFinished } from './art';
+import type { Img } from './dough';
+import { plainDeco } from './orders';
+import { COLOR_RUN, ICING, colorsFor, enc, holeOf, inside, isCookie, simplify, type Cookie, type P } from './shapes';
+import { SheetScene, type Baked } from './sheet';
 
 /**
- * ПРЯНИКИ — mix (drag honey, flour, egg, spices into the bowl, stir) → roll → cut three cookies with tin cutters →
- * bake (drag the tray into the oven, take it out when golden) → decorate with icing (draw / tap), sprinkles and
- * silver dragées. The decorated cookies are saved compactly and hang in the hub's kitchen window until the daily
- * reset. Replays unlock cutters (snowflake, bell, matryoshka, rocket) and coloured icing. See README.md.
+ * ПРЯНИКИ. dough.ts: melt, mix, spices, knead, chill → sheet.ts: roll, cut, bake → here: decorate (icing, fill, dip,
+ * sprinkles, dragées, family orders) and the finish: hang a cookie on the tree or pack a gift box. See README.md.
  */
 
 const NCOOK = 3;
-const SHEET = { rx: 250, ry: 172 };
-/** Cutter radius on the board (board-local units). Cutter textures are drawn at R = 72. */
-const CR = 72;
+/** Most cookies you can decorate (and save) in one run. */
+const MAXDECO = 5;
 /** Icing is piped 56 units above the finger so the line isn't hidden under it. */
 const TIP = 56;
-const SPOTS: [number, number][] = [[-158, 10], [0, -10], [158, 10]];
 /** Max numbers stored per cookie (keeps the save small). */
 const MAX_NUMS = 1500;
 
 type Tool = { kind: 'icing'; color: number } | { kind: 'spr' } | { kind: 'drg' };
+/** What the hub draws. Older saves only had `day` and `cookies`. */
+export interface PryanikiState { day: string; cookies: Cookie[]; tree?: Cookie[]; box?: boolean }
 
-const tintFor = (p: number): number => {
-  const a = DOUGH_RAW, b = bakeColor(p);
-  const ch = (s: number) => Math.min(255, Math.round((255 * ((b >> s) & 255)) / Math.max(1, (a >> s) & 255)));
-  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
-};
-
-export default class PryanikiScene extends ChoreScene {
-  constructor() { super('pryaniki'); }
-
-  private T = 0;
-  private bh = 0;
-  private sc = 1;
-  private runNo = 0;
-  private step = 0;
-  private sub = '';
-  private busy = false;
-  private info: Record<string, unknown> = {};
-  private hint = '';
-  private wrongs = 0;
-  private bake = 0;
-  private taps!: { set(fn?: (x: number, y: number) => void): void };
-  private stepUpdate?: (dt: number) => void;
-  private bc!: Phaser.GameObjects.Container;
-  private cuts: { id: ShapeId; lx: number; ly: number; img: Phaser.GameObjects.Image }[] = [];
+export default class PryanikiScene extends SheetScene {
   private cookies: Cookie[] = [];
-
-  protected build(): void {
-    audio.playMusic('kitchen');
-    const k = addKitchen(this);
-    this.T = k.tableY;
-    this.bh = H * 0.9 - this.T;
-    this.sc = Phaser.Math.Clamp(this.bh / 560, 1, 1.15);
-    this.wrongs = 0; this.cuts = []; this.cookies = []; this.bake = 0; this.stepUpdate = undefined; this.busy = false; this.info = {};
-    paintPryanikiArt(this);
-    this.runNo = store.chore('pryaniki').timesDone;
-    this.taps = tapRouter(this, this.rows);
-    addLampGlow(this, W / 2, this.T - 40, 0xffa646, 700, { depth: 900, alpha: 0.2 });
-    applyCinematicLook(this, { grain: 0.2 });
-    const w = window as unknown as Record<string, unknown>;
-    w.__pryaniki = () => ({ step: this.step, sub: this.sub, busy: this.busy, runNo: this.runNo, bake: this.bake, ...this.info });
-
-    // "Новое!" for everything this run unlocks
-    const news: string[] = cuttersFor(this.runNo).filter((c) => c.isNew).map((c) => this.tt('newCutter', { name: this.tt(`c_${c.id}`) }));
-    if (this.runNo === COLOR_ICING_RUN) news.push(this.tt('newColors'));
-    news.forEach((txt, i) => this.time.delayedCall(600 + i * 3400, () => newBadge(this, W / 2, this.rows.top + 262, txt, 2800)));
-    this.info.news = news.length;
-    this.startMix();
-  }
-
-  update(_t: number, dt: number): void { this.stepUpdate?.(dt / 1000); }
-
-  // ───────────────────────── helpers ─────────────────────────
-  private setStep(n: number, sub = ''): void {
-    this.step = n; this.sub = sub;
-    (window as unknown as Record<string, unknown>).__pryanikiStep = n;
-  }
-  private say(key: string, vars?: Record<string, string | number>): void { this.hint = this.tt(key, vars); this.setHint(this.hint); }
-  private nudge(target?: Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform, count = true): void {
-    if (count) this.wrongs++;
-    if (target) this.juice.wobble(target, 7);
-    this.sfx('wrong', { volume: 0.5 });
-    this.setHint(this.hint);
-  }
-  private world(lx: number, ly: number): { x: number; y: number } {
-    return { x: this.bc.x + lx * this.bc.scaleX, y: this.bc.y + ly * this.bc.scaleY };
-  }
-  private local(x: number, y: number): { x: number; y: number } {
-    return { x: (x - this.bc.x) / this.bc.scaleX, y: (y - this.bc.y) / this.bc.scaleY };
-  }
-  private shadow(x: number, y: number, w: number, h: number, depth: number): Phaser.GameObjects.Ellipse {
-    return this.add.ellipse(x, y, w, h, 0x5e3b27, 0.18).setDepth(depth);
-  }
-
-  // ───────────────────────── 1. mix ─────────────────────────
-  private startMix(): void {
-    this.setStep(1, 'add');
-    this.say('mix');
-    const bs = 1.2 * this.sc;
-    const bx = W / 2, by = this.T + this.bh * 0.34;
-    const bowl = [
-      this.shadow(bx, by + 128 * bs, 270 * bs, 40 * bs, 9),
-      this.add.image(bx, by, 'pryaniki.bowlBack').setOrigin(0.5, BOWL.rimY / BOWL.h).setScale(bs).setDepth(10),
-    ];
-    const layers = this.add.graphics({ x: bx, y: by }).setDepth(11).setScale(bs);
-    const dough = this.add.graphics({ x: bx, y: by - 6 * bs }).setDepth(11.5).setScale(bs).setAlpha(0);
-    const front = this.add.image(bx, by, 'pryaniki.bowlFront').setOrigin(0.5, BOWL.rimY / BOWL.h).setScale(bs).setDepth(12);
-    bowl.push(front);
-    for (const o of [...bowl, layers, dough]) { o.y += 500; this.tweens.add({ targets: o, y: o.y - 500, duration: 600, ease: 'Back.easeOut' }); }
-
-    const blobs: { col: number; x: number; y: number; rx: number; ry: number; a?: number }[] = [];
-    const redraw = () => {
-      layers.clear();
-      for (const b of blobs) {
-        layers.fillStyle(lerpColor(b.col, 0x000000, 0.12), b.a ?? 1).fillEllipse(b.x, b.y + 3, b.rx * 2, b.ry * 2);
-        layers.fillStyle(b.col, b.a ?? 1).fillEllipse(b.x, b.y, b.rx * 2, b.ry * 2);
-      }
-    };
-    const rowY = this.T + this.bh * 0.83;
-    const defs: { key: string; x: number; add: () => void; tilt: number }[] = [
-      { key: 'flour', x: 104, tilt: 110, add: () => { blobs.push({ col: 0xfbf7ee, x: -10, y: 0, rx: 92, ry: 26 }, { col: 0xffffff, x: -16, y: -10, rx: 50, ry: 16 }); this.juice.puff(bx, by - 30, 0xffffff, 14); this.sfx('pour', { volume: 0.4, pitch: 1.3 }); } },
-      { key: 'honey', x: 266, tilt: 120, add: () => { blobs.push({ col: 0xe9a23b, x: 30, y: 2, rx: 46, ry: 14 }, { col: 0xf6c25a, x: 24, y: -1, rx: 24, ry: 6 }); this.sfx('pour', { volume: 0.4, pitch: 0.7 }); } },
-      { key: 'egg', x: 446, tilt: 0, add: () => { blobs.push({ col: 0xfffaf0, x: -44, y: 6, rx: 30, ry: 14 }, { col: 0xf7c13a, x: -44, y: 3, rx: 13, ry: 9 }); this.sfx('crunch', { volume: 0.6 }); } },
-      { key: 'spice', x: 610, tilt: 70, add: () => {
-        for (let i = 0; i < 14; i++) blobs.push({ col: i % 3 ? 0x8a4a22 : 0x5e3417, x: -70 + Math.random() * 140, y: -10 + Math.random() * 20, rx: 4, ry: 3 });
-        this.juice.puff(bx, by - 30, 0x9a5a2a, 10); this.sfx('sparkle', { volume: 0.35 });
-      } },
-    ];
-    let added = 0;
-    const items = defs.map((d) => {
-      const sh = this.shadow(d.x, rowY + 60, 100, 22, 14);
-      const img = this.add.image(d.x, rowY + 300, `pryaniki.${d.key}`).setDepth(15);
-      this.tweens.add({ targets: img, y: rowY, duration: 520, delay: 300, ease: 'Back.easeOut' });
-      return { d, img, sh, done: false };
-    });
-    const publish = () => {
-      this.info = { ...this.info, bowlX: bx, bowlY: by, items: items.filter((i) => !i.done).map((i) => ({ key: i.d.key, x: i.d.x, y: rowY })) };
-    };
-    this.time.delayedCall(850, () => publish());
-    for (const it of items) {
-      this.time.delayedCall(850, () => makeDraggable(this, it.img, {
-        liftY: 40,
-        onPick: () => this.sfx('tap'),
-        onDrop: (x, y) => {
-          if (it.done) return true;
-          if (Math.hypot(x - bx, y - by) > 190) return false;
-          it.done = true;
-          it.img.disableInteractive();
-          this.tweens.add({ targets: it.sh, alpha: 0, duration: 300 });
-          this.tweens.add({
-            targets: it.img, x: bx + 60, y: by - 120, angle: -it.d.tilt * 0.4, duration: 260, ease: 'Cubic.easeOut', onComplete: () => {
-              this.tweens.add({ targets: it.img, angle: -it.d.tilt, duration: 240 });
-              if (it.d.key === 'honey') this.honeyStream(bx + 10, by - 80, by - 10);
-              this.time.delayedCall(260, () => {
-                it.d.add(); redraw();
-                this.juice.squash(front, 0.04);
-                this.tweens.add({ targets: it.img, alpha: 0, y: '-=40', duration: 300, delay: 300, onComplete: () => it.img.destroy() });
-                added++;
-                publish();
-                if (added === 1) this.say('mixMore');
-                if (added === defs.length) this.time.delayedCall(700, () => stirStep());
-              });
-            },
-          });
-          return true;
-        },
-      }));
-    }
-
-    const stirStep = () => {
-      this.setStep(1, 'stir');
-      this.say('stir');
-      const spoon = this.add.image(bx, by - 40, 'pryaniki.spoon').setOrigin(0.17, 0.5).setDepth(11.8).setScale(this.sc).setAlpha(0);
-      this.tweens.add({ targets: spoon, alpha: 1, duration: 300 });
-      let p = 0, rot = 0, last = 0;
-      this.info = { ...this.info, stirX: bx, stirY: by, stirR: 80 * bs };
-      const off = stir(this, bx, by, 240, (_t, d) => {
-        if (p >= 1) return;
-        rot += d * Math.PI * 2;
-        p = Math.min(1, p + d / 2.5);
-        spoon.setPosition(bx + Math.cos(rot) * 60 * bs, by - 10 + Math.sin(rot) * 18 * bs).setAngle(-30 + Math.sin(rot) * 12);
-        for (const b of blobs) { b.a = 1 - p; const c = Math.cos(d * 6), s = Math.sin(d * 6); const x = b.x * c - b.y * 3 * s; b.y = (b.x * s + b.y * 3 * c) / 3; b.x = x; }
-        redraw();
-        dough.setAlpha(Math.min(1, p * 1.6));
-        drawBlob(dough, 70 + p * 22, 40 + p * 8, 1 - p, rot, lerpColor(0xf0d6a6, DOUGH_RAW, p), 0);
-        const now = this.time.now;
-        if (now - last > 260) { last = now; this.sfx('stir', { volume: 0.5 }); }
-        if (p >= 1) {
-          off();
-          this.say('stirDone');
-          this.sfx('chime', { volume: 0.6 });
-          this.juice.sparkle(bx, by - 20, FOCAL.gold, 14);
-          this.busy = true;
-          this.tweens.add({ targets: spoon, alpha: 0, x: '+=200', duration: 400, onComplete: () => spoon.destroy() });
-          this.time.delayedCall(1000, () => {
-            layers.destroy();
-            for (const o of bowl) this.tweens.add({ targets: o, x: '-=620', duration: 600, ease: 'Cubic.easeIn', onComplete: () => o.destroy() });
-            this.startRoll(dough);
-          });
-        }
-      });
-    };
-  }
-
-  private honeyStream(x: number, y0: number, y1: number): void {
-    const g = this.add.graphics().setDepth(11.6);
-    const st = { k: 0 };
-    this.tweens.add({
-      targets: st, k: 1, duration: 900, yoyo: true, hold: 200, onUpdate: () => {
-        g.clear();
-        g.lineStyle(9 * st.k + 1, 0xe9a23b, 0.95).lineBetween(x, y0, x + 4, y0 + (y1 - y0) * Math.min(1, st.k * 1.5));
-        g.lineStyle(3 * st.k, 0xf6c25a, 0.9).lineBetween(x - 2, y0, x + 2, y0 + (y1 - y0) * Math.min(1, st.k * 1.5));
-      }, onComplete: () => g.destroy(),
-    });
-  }
-
-  // ───────────────────────── 2. roll ─────────────────────────
-  private startRoll(ball: Phaser.GameObjects.Graphics): void {
-    this.setStep(2);
-    const cy = this.T + this.bh * 0.42;
-    this.bc = this.add.container(W / 2, cy + 650).setDepth(10).setScale(this.sc);
-    const board = this.add.image(0, 0, 'pryaniki.board');
-    const sheet = this.add.graphics();
-    const cuts = this.add.graphics();
-    this.bc.add([board, sheet, cuts]);
-    this.bc.setData('sheet', sheet).setData('cuts', cuts);
-    this.tweens.add({
-      targets: this.bc, y: cy, duration: 600, ease: 'Cubic.easeOut', onComplete: () => {
-        this.juice.arcTo(ball, W / 2, cy, 140, 520, () => {
-          ball.destroy();
-          this.sfx('thud', { volume: 0.6 });
-          this.juice.puff(W / 2, cy + 40, 0xffffff, 10);
-          go();
-        });
-      },
-    });
-    const go = () => {
-      this.busy = false;
-      this.say('roll');
-      let p = 0, last = 0, said = false;
-      const redraw = () => drawSheet(sheet, 92 + (SHEET.rx - 92) * p, 64 + (SHEET.ry - 64) * p, DOUGH_RAW, 5);
-      redraw();
-      const pin = this.add.image(0, -10, 'pryaniki.pin').setAngle(3);
-      this.bc.add(pin);
-      pin.setAlpha(0).y -= 60;
-      this.tweens.add({ targets: pin, alpha: 1, y: -10, duration: 380, ease: 'Back.easeOut' });
-      const hh = 150 * this.sc;
-      this.info = { boardX: W / 2, boardY: cy, top: cy - hh, bottom: cy + hh, p: 0 };
-      const off = swipe(this, { x: 20, y: cy - 240 * this.sc, w: W - 40, h: 480 * this.sc }, (seg) => {
-        if (p >= 1) return;
-        const l = this.local(seg.x1, seg.y1);
-        pin.y = Phaser.Math.Clamp(l.y, -170, 170);
-        pin.x = Phaser.Math.Clamp(l.x * 0.25, -40, 40);
-        p = Math.min(1, p + (Math.abs(seg.dy) + Math.abs(seg.dx) * 0.3) / (2400 * this.sc));
-        this.info = { ...this.info, p };
-        redraw();
-        const now = this.time.now;
-        if (now - last > 150) { last = now; this.sfx('roll', { volume: 0.5 }); if (Math.random() < 0.4) this.juice.puff(seg.x1, seg.y1 + 20, 0xffffff, 3); }
-        if (!said && p > 0.5) { said = true; this.say('rollMore'); }
-        if (p >= 1) {
-          off();
-          this.sfx('chime', { volume: 0.6 });
-          this.juice.sparkle(W / 2, cy, 0xffffff, 12);
-          this.tweens.add({ targets: pin, x: 520, y: -300, angle: 30, alpha: 0, duration: 600, ease: 'Cubic.easeIn', onComplete: () => pin.destroy() });
-          this.busy = true;
-          this.time.delayedCall(500, () => this.startCut());
-        }
-      });
-    };
-  }
-
-  // ───────────────────────── 3. cut with cutters ─────────────────────────
-  private startCut(): void {
-    this.setStep(3);
-    const bs = 0.86 * this.sc;
-    this.tweens.add({ targets: this.bc, y: this.T + this.bh * 0.34, scaleX: bs, scaleY: bs, duration: 450, ease: 'Cubic.easeInOut' });
-    const cutsG = this.bc.getData('cuts') as Phaser.GameObjects.Graphics;
-    const list = cuttersFor(this.runNo);
-    const perRow = list.length > 5 ? Math.ceil(list.length / 2) : list.length;
-    const y1 = this.T + this.bh * (list.length > 5 ? 0.79 : 0.84), y2 = this.T + this.bh * 0.93;
-    const isc = 0.56;
-    const icons = list.map((c, i) => {
-      const row = Math.floor(i / perRow), n = row ? list.length - perRow : perRow, col = i - row * perRow;
-      const x = W / 2 + (col - (n - 1) / 2) * Math.min(128, 660 / n), y = row ? y2 : y1;
-      const img = this.add.image(x, y + 300, cutterKey(this, c.id)).setScale(isc).setDepth(40);
-      this.tweens.add({ targets: img, y, duration: 450, delay: 250 + i * 50, ease: 'Back.easeOut' });
-      let tag: Phaser.GameObjects.Container | undefined;
-      if (c.isNew) { tag = newTag(this, x + 30, y - 46, this.tt('newTag')); tag.setAlpha(0); this.tweens.add({ targets: tag, alpha: 1, delay: 800, duration: 300 }); }
-      return { id: c.id, x, y, img, tag };
-    });
-    const publish = () => {
-      const free = SPOTS.filter(([x, y]) => this.cuts.every((c) => Math.hypot(c.lx - x, c.ly - y) >= CR * 1.9));
-      this.info = { cutters: icons.map((i) => ({ id: i.id, x: i.x, y: i.y })), spots: free.map(([x, y]) => this.world(x, y)), cut: this.cuts.length, lift: 70 };
-    };
-    this.time.delayedCall(500, () => { this.busy = false; this.say('cut'); publish(); });
-
-    let drag: { id: ShapeId; ghost: Phaser.GameObjects.Image; home: { x: number; y: number } } | null = null;
-    let pressing = false;
-    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
-      if (this.step !== 3 || this.busy || pressing || drag) return;
-      const hit = icons.find((i) => Math.hypot(i.x - p.x, i.y - p.y) < 56);
-      if (!hit) return;
-      this.sfx('clink', { volume: 0.4 });
-      this.juice.pop(hit.img, 0.15);
-      const ghost = this.add.image(p.x, p.y - 70, cutterKey(this, hit.id)).setDepth(900).setScale(isc);
-      this.tweens.add({ targets: ghost, scale: this.bc.scaleX * 1.05, duration: 160 });
-      drag = { id: hit.id, ghost, home: { x: hit.x, y: hit.y } };
-    });
-    this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
-      if (!drag || !p.isDown) return;
-      drag.ghost.setPosition(p.x, p.y - 70);
-    });
-    this.input.on('pointerup', () => {
-      if (!drag) return;
-      const d = drag;
-      drag = null;
-      const l = this.local(d.ghost.x, d.ghost.y);
-      const ok = (l.x / (SHEET.rx - CR * 0.85)) ** 2 + (l.y / (SHEET.ry - CR * 0.85)) ** 2 <= 1;
-      const overlap = this.cuts.some((c) => Math.hypot(c.lx - l.x, c.ly - l.y) < CR * 1.9);
-      if (!ok || overlap) {
-        if (overlap) { this.say('cutOverlap'); this.nudge(d.ghost); }
-        else if (Math.abs(l.x) < 320 && Math.abs(l.y) < 230) { this.say('cutOff'); this.nudge(d.ghost, false); }
-        this.tweens.add({ targets: d.ghost, x: d.home.x, y: d.home.y, scale: isc, alpha: 0, duration: 380, ease: 'Cubic.easeIn', onComplete: () => d.ghost.destroy() });
-        return;
-      }
-      pressing = true;
-      const s = this.bc.scaleX;
-      this.tweens.add({
-        targets: d.ghost, scale: s * 0.94, duration: 110, yoyo: true, onComplete: () => {
-          const pts = SHAPES[d.id];
-          cutsG.lineStyle(6, 0x8f6232, 1);
-          cutsG.beginPath();
-          pts.forEach(([x, y], i) => (i ? cutsG.lineTo(l.x + x * CR, l.y + y * CR) : cutsG.moveTo(l.x + x * CR, l.y + y * CR)));
-          cutsG.closePath(); cutsG.strokePath();
-          const img = this.add.image(l.x, l.y, cookieKey(this, d.id, 0)).setScale(CR / 160);
-          this.bc.add(img);
-          this.cuts.push({ id: d.id, lx: l.x, ly: l.y, img });
-          this.sfx('thud', { volume: 0.5, pitch: 1.3 });
-          this.sfx('pop', { volume: 0.45 });
-          this.juice.puff(d.ghost.x, d.ghost.y + 30, 0xffffff, 6);
-          this.juice.pop(img, 0.1);
-          this.tweens.add({ targets: d.ghost, x: d.home.x, y: d.home.y, scale: isc, alpha: 0, duration: 380, ease: 'Cubic.easeIn', onComplete: () => d.ghost.destroy() });
-          pressing = false;
-          publish();
-          const left = NCOOK - this.cuts.length;
-          if (left > 0) { this.say('cutLeft', { n: left }); return; }
-          this.busy = true;
-          for (const ic of icons) {
-            ic.tag?.destroy();
-            this.tweens.add({ targets: ic.img, y: '+=400', duration: 450, delay: 300, ease: 'Cubic.easeIn', onComplete: () => ic.img.destroy() });
-          }
-          this.time.delayedCall(500, () => this.startBake());
-        },
-      });
-    });
-  }
-
-  // ───────────────────────── 4. bake ─────────────────────────
-  private startBake(): void {
-    this.setStep(4, 'tray');
-    const sheet = this.bc.getData('sheet') as Phaser.GameObjects.Graphics;
-    const cutsG = this.bc.getData('cuts') as Phaser.GameObjects.Graphics;
-    this.tweens.add({ targets: [sheet, cutsG], alpha: 0, y: -40, duration: 500 });
-    this.sfx('peel', { volume: 0.5 });
-
-    const so = 0.95 * this.sc;
-    const ox = W / 2, oy = this.T + this.bh * 0.33;
-    const oven = this.add.image(ox, oy, 'pryaniki.oven').setScale(so).setDepth(20);
-    const hingeY = oy + (380 - 200) * so;
-    const door = this.add.image(ox, hingeY, 'pryaniki.ovenDoor').setOrigin(0.5, 1).setScale(so).setDepth(21);
-    const winY = hingeY - 119 * so, winW = 300 * so, winH = 122 * so;
-    const glare = this.add.image(ox, winY, 'pryaniki.glare').setScale(so).setDepth(23);
-    const glow = this.add.image(ox, winY, 'glow').setTint(0xff9a3c).setBlendMode('ADD').setScale(winW / 90, winH / 90).setAlpha(0).setDepth(24);
-    const ovenParts = [oven, door, glare, glow];
-    for (const o of ovenParts) { o.x += 700; this.tweens.add({ targets: o, x: '-=700', duration: 650, ease: 'Cubic.easeOut' }); }
-
-    // tray with the raw cookies
-    const ty = this.T + this.bh * 0.86, ts = 0.9 * this.sc;
-    const tray = this.add.container(W / 2, ty + 300).setDepth(30).setScale(ts);
-    tray.add(this.add.image(0, 0, 'pryaniki.tray'));
-    const onTray = this.cuts.map((c, i) => {
-      const img = this.add.image((i - 1) * 140, -6, cookieKey(this, c.id, 0)).setScale(0.36);
-      tray.add(img);
-      return img;
-    });
-    this.tweens.add({ targets: this.cuts.map((c) => c.img), alpha: 0, duration: 400 });
-    this.tweens.add({ targets: tray, y: ty, duration: 600, delay: 300, ease: 'Back.easeOut' });
-    tray.setSize(470, 156);
-    this.time.delayedCall(800, () => { this.bc.destroy(); });
-
-    this.time.delayedCall(950, () => {
-      this.busy = false;
-      this.say('tray');
-      this.info = { trayX: W / 2, trayY: ty, ovenX: ox, ovenY: winY };
-      tray.setInteractive({ useHandCursor: true });
-      makeDraggable(this, tray, {
-        liftY: 20,
-        onPick: () => this.sfx('clink', { volume: 0.4 }),
-        onDrop: (x, y) => {
-          if (Math.abs(x - ox) > 260 * so || Math.abs(y - winY) > 190 * so) return false;
-          tray.disableInteractive();
-          this.busy = true;
-          this.sfx('lid', { volume: 0.5 });
-          this.tweens.add({
-            targets: door, scaleY: -0.3 * so, duration: 300, ease: 'Cubic.easeOut', onComplete: () => {
-              this.tweens.add({
-                targets: tray, x: ox, y: oy + 70 * so, scaleX: ts * 0.7, scaleY: ts * 0.5, duration: 380, ease: 'Cubic.easeIn', onComplete: () => {
-                  tray.setVisible(false);
-                  this.tweens.add({ targets: door, scaleY: so, duration: 320, ease: 'Bounce.easeOut', onComplete: () => { this.sfx('thud', { volume: 0.4 }); bakeLoop(); } });
-                },
-              });
-            },
-          });
-          return true;
-        },
-      });
-    });
-
-    // cookies seen through the window
-    const inside: Phaser.GameObjects.Image[] = this.cuts.map((c, i) =>
-      this.add.image(ox + (i - 1) * winW * 0.3, winY + winH * 0.1, cookieKey(this, c.id, 0)).setScale(0.2 * so).setDepth(22).setVisible(false));
-
-    const bakeLoop = () => {
-      this.setStep(4, 'bake');
-      this.busy = false;
-      this.say('baking');
-      inside.forEach((i) => i.setVisible(true));
-      glow.setAlpha(0.3);
-      this.sfx('fire', { volume: 0.3 });
-      let p = 0, golden = false, t = 0, took = false;
-      this.stepUpdate = (dt) => {
-        if (took) return;
-        t += dt;
-        p = Math.min(1.25, p + dt * (p < 1 ? 0.16 : 0.045));
-        this.bake = p;
-        const tint = tintFor(p);
-        inside.forEach((i) => i.setTint(tint));
-        glow.setAlpha(0.42 + 0.1 * Math.sin(t * 3) + 0.08 * Math.min(1, p));
-        if (!golden && p >= 0.78) {
-          golden = true;
-          this.say('golden');
-          this.sfx('ding', { volume: 0.6 });
-          this.juice.sparkle(ox, winY, FOCAL.gold, 14);
-          this.juice.pop(door, 0.03);
-        }
-      };
-      this.info = { ...this.info, tapX: ox, tapY: winY };
-      this.taps.set((x, y) => {
-        if (took || Math.abs(x - ox) > 250 * so || Math.abs(y - oy) > 200 * so) return;
-        if (p < 0.55) { this.say('early'); this.juice.wobble(door, 3); this.sfx('wrong', { volume: 0.3 }); return; }
-        took = true;
-        this.taps.set(undefined);
-        takeOut(p);
-      });
-    };
-
-    const takeOut = (p: number) => {
-      this.setStep(4, 'out');
-      this.busy = true;
-      this.bake = p;
-      this.sfx('lid', { volume: 0.5 });
-      this.tweens.add({ targets: glow, alpha: 0, duration: 300 });
-      this.tweens.add({
-        targets: door, scaleY: -0.3 * so, duration: 300, ease: 'Cubic.easeOut', onComplete: () => {
-          inside.forEach((i) => i.setVisible(false));
-          onTray.forEach((img, i) => img.setTexture(cookieKey(this, this.cuts[i].id, p)));
-          tray.setVisible(true).setPosition(ox, oy + 70 * so).setScale(ts * 0.7, ts * 0.5);
-          this.tweens.add({ targets: tray, x: W / 2, y: ty, scaleX: ts, scaleY: ts, duration: 500, ease: 'Back.easeOut' });
-          this.tweens.add({ targets: door, scaleY: so, duration: 320, delay: 400, ease: 'Bounce.easeOut' });
-          const st = steam(this, W / 2, ty - 30, 360 * ts, 35, 120);
-          this.time.delayedCall(1600, () => st.stop());
-          this.time.delayedCall(3400, () => st.destroy());
-          this.say(p >= 0.78 && p <= 1.05 ? 'perfect' : p < 0.78 ? 'pale' : 'dark');
-          this.sfx('sparkle', { volume: 0.5 });
-          this.time.delayedCall(1800, () => {
-            for (const o of ovenParts) this.tweens.add({ targets: o, x: '+=720', duration: 600, ease: 'Cubic.easeIn', onComplete: () => o.destroy() });
-            this.startDecorate(tray, onTray);
-          });
-        },
-      });
-    };
-  }
+  private done: Img[] = [];
+  private leftover: Baked[] = [];
+  protected reset(): void { super.reset(); this.cookies = []; this.done = []; this.leftover = []; }
 
   // ───────────────────────── 5. decorate ─────────────────────────
-  private startDecorate(tray: Phaser.GameObjects.Container, onTray: Phaser.GameObjects.Image[]): void {
+  protected startDecorate(tray: Phaser.GameObjects.Container): void {
     this.setStep(5);
-    const bakeLevel = Math.round(this.bake * 100);
+    this.time.delayedCall(700, () => paintFinaleArt(this));
+    // cookies somebody asked for come first, then the best baked of each other shape
+    const rank = (c: Baked) => (this.orders.some((r) => r.o.s === c.id) ? 0 : 1) + Math.abs(c.b - 92) / 100;
+    const sorted = [...this.baked].sort((a, b) => rank(a) - rank(b));
+    const firsts = sorted.filter((c, i) => sorted.findIndex((q) => q.id === c.id) === i);
+    const queue = [...firsts, ...sorted.filter((c) => !firsts.includes(c))].slice(0, MAXDECO);
+    const blank = (i: number): Cookie => ({ s: queue[i].id, b: queue[i].b, i: [], sp: [], d: [] });
     const dsc = Phaser.Math.Clamp(this.bh / 528, 1, 1.25);
     const R = 160 * dsc;
-    const cx = W / 2, cy = this.T + this.bh * 0.37;
-    const colors = this.runNo >= COLOR_ICING_RUN ? [0, 1, 2, 3] : [0];
-    const toolsY = this.T + this.bh * 0.79;
+    const cx = W / 2, cy = this.T + this.bh * 0.35;
+    const colors = colorsFor(this.runNo);
+    const nextY = Math.min(H - 60, this.T + this.bh * 1.08), rowB = nextY - 101, rowA = rowB - 90;
 
     // tray shrinks to the bottom-left as a "to do" shelf; the cookie being decorated comes up big
     this.tweens.add({ targets: tray, alpha: 0, y: '+=200', duration: 500, ease: 'Cubic.easeIn', onComplete: () => tray.destroy() });
-    void onTray;
     const shadowImg = this.add.ellipse(cx, cy + R * 0.95, R * 1.5, R * 0.22, 0x5e3b27, 0.16).setDepth(25);
-    const cookieImg = this.add.image(cx, cy, cookieKey(this, this.cuts[0].id, this.bake)).setScale(dsc).setDepth(26);
+    const cookieImg = this.add.image(cx, cy, cookieKey(this, queue[0].id, queue[0].b / 100)).setScale(dsc).setDepth(26);
     const ct = this.textures.exists('pryaniki.deco') ? this.textures.get('pryaniki.deco') as Phaser.Textures.CanvasTexture : this.textures.createCanvas('pryaniki.deco', 360, 360);
     cookieImg.setAlpha(0).setScale(dsc * 0.6);
     this.tweens.add({ targets: cookieImg, alpha: 1, scale: dsc, duration: 500, delay: 350, ease: 'Back.easeOut' });
@@ -517,12 +61,13 @@ export default class PryanikiScene extends ChoreScene {
     const bag = this.add.image(cx, cy, `pryaniki.bag.0`).setOrigin(16 / 130, 160 / 170).setDepth(950).setVisible(false);
 
     let idx = 0;
-    let cur: Cookie = { s: this.cuts[0].id, b: bakeLevel, i: [], sp: [], d: [] };
-    const history: ('i' | 'sp' | 'd' | 'f')[] = [];
+    let cur: Cookie = blank(0);
+    const history: ('i' | 'sp' | 'd' | 'f' | 'dp')[] = [];
     let dirty = true;
     let tool: Tool = { kind: 'icing', color: 0 };
     let fillArmed = false;
     const fillPrev: (number | undefined)[] = [];
+    const dipPrev: Cookie['dp'][] = [];
     const size = () => cur.i.reduce((a, s) => a + s.length, 0) + cur.sp.length + cur.d.length;
     const repaint = () => {
       if (!ct) return;
@@ -539,12 +84,15 @@ export default class PryanikiScene extends ChoreScene {
       { id: 'spr', tool: { kind: 'spr' }, icon: 'pryaniki.sprJar', scale: 0.62 },
       { id: 'drg', tool: { kind: 'drg' }, icon: 'pryaniki.drgDish', scale: 0.62 },
       { id: 'fill', icon: '', scale: 1 },
+      { id: 'dip', icon: 'pryaniki.bowlFront', scale: 0.26 },
       { id: 'undo', icon: '', scale: 1 },
     ];
-    const n = toolDefs.length, gap = Math.min(110, 680 / n), BR = Math.min(42, gap / 2 - 3);
+    const BR = 40, nc = colors.length, nt = toolDefs.length - nc;
     const ring = this.add.graphics().setDepth(41);
+    const lab = { fontFamily: 'Nunito, sans-serif', fontSize: '21px', fontStyle: 'bold', color: '#fff6e6', stroke: '#5e3b27', strokeThickness: 5 };
     const btns = toolDefs.map((t, i) => {
-      const x = W / 2 + (i - (n - 1) / 2) * gap;
+      const top = i < nc;
+      const x = W / 2 + (top ? i - (nc - 1) / 2 : i - nc - (nt - 1) / 2) * 104, toolsY = top ? rowA : rowB;
       const g = this.add.graphics().setDepth(40);
       g.fillStyle(0x5e3b27, 0.25).fillCircle(x, toolsY + 4, BR);
       g.fillStyle(FOCAL.cream, 1).fillCircle(x, toolsY, BR);
@@ -555,32 +103,75 @@ export default class PryanikiScene extends ChoreScene {
         g.fillStyle(0x8a5a3c, 1).fillRoundedRect(x - 17, toolsY - 8, 34, 26, 5);
         g.fillStyle(0xe0505a, 1).fillEllipse(x, toolsY - 8, 34, 9);
         g.fillStyle(0xe0505a, 1).fillCircle(x + 20, toolsY + 14, 4);
-        objs.push(this.add.text(x, toolsY + BR + 12, this.tt('fill'), { fontFamily: 'Nunito, sans-serif', fontSize: '20px', fontStyle: 'bold', color: '#fff6e6', stroke: '#5e3b27', strokeThickness: 4 }).setOrigin(0.5).setDepth(42));
+        objs.push(this.add.text(x, toolsY + BR - 2, this.tt('fill'), lab).setOrigin(0.5).setDepth(43));
       } else if (t.icon) objs.push(this.add.image(x, toolsY, t.icon).setScale(t.scale).setDepth(42));
       else objs.push(this.add.text(x, toolsY, '↶', { fontFamily: 'Nunito, sans-serif', fontSize: '44px', fontStyle: 'bold', color: '#8a5a3c' }).setOrigin(0.5).setDepth(42));
-      if (t.id.startsWith('icing') && t.id !== 'icing0' && this.runNo === COLOR_ICING_RUN && t.id === 'icing1') {
-        objs.push(newTag(this, x + 34, toolsY - 44, this.tt('newTag')));
+      if (t.id === 'dip') {
+        g.fillStyle(0xe0505a, 1).fillEllipse(x, toolsY - 14, 66, 15);
+        objs.push(this.add.text(x, toolsY + BR - 2, this.tt('dip'), lab).setOrigin(0.5).setDepth(43));
       }
-      return { ...t, x, objs };
+      if (this.runNo > 0 && t.tool?.kind === 'icing' && COLOR_RUN[t.tool.color] === this.runNo) objs.push(newTag(this, x + 30, toolsY - 38, this.tt('newTag')));
+      return { ...t, x, y: toolsY, objs };
     });
+    // glaze dip: a bowl slides in under the cookie, drag the cookie down into it
+    let dip: { objs: (Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform)[]; off: number; y0: number | null } | null = null;
+    const surf = cy + R * 1.12;
+    const placeDip = (off: number) => {
+      const vis = off > 0 ? Phaser.Math.Clamp((surf - (cy + off)) / dsc + 180, 0, 360) : 360;
+      for (const o of [cookieImg, decoImg]) { o.y = cy + off; if (vis < 360) o.setCrop(0, 0, 360, vis); else o.setCrop(); }
+    };
+    const closeDip = () => {
+      if (!dip) return;
+      const objs = dip.objs;
+      dip = null;
+      this.tweens.add({ targets: objs, y: '+=700', duration: 350, ease: 'Cubic.easeIn', onComplete: () => objs.forEach((o) => o.destroy()) });
+      shadowImg.setVisible(true); placeDip(0); selectRing();
+    };
+    const openDip = () => {
+      const col = ICING[tool.kind === 'icing' ? tool.color : 0], bs = 1.6 * dsc;
+      const g = this.add.graphics({ x: cx, y: surf }).setDepth(25);
+      g.fillStyle(lerpColor(col, 0x3a2418, 0.25)).fillEllipse(0, 0, 252 * bs, 54 * bs); g.fillStyle(col).fillEllipse(0, 3, 244 * bs, 48 * bs);
+      g.fillStyle(0xffffff, 0.4).fillEllipse(-60 * bs, -8 * bs, 80 * bs, 9 * bs);
+      const o = [0.5, 0.5].map((_, i) => this.add.image(cx, surf, i ? 'pryaniki.bowlFront' : 'pryaniki.bowlBack').setOrigin(0.5, BOWL.rimY / BOWL.h).setScale(bs).setDepth(i ? 39 : 24));
+      dip = { objs: [...o, g], off: 0, y0: null };
+      for (const q of dip.objs) { q.y += 700; this.tweens.add({ targets: q, y: q.y - 700, duration: 350, ease: 'Back.easeOut' }); }
+      shadowImg.setVisible(false);
+      this.info = { ...this.info, dipping: true };
+      this.say('dipHint'); this.sfx('whoosh', { volume: 0.25 });
+    };
     const selectRing = () => {
       const b = btns.find((q) => q.tool && JSON.stringify(q.tool) === JSON.stringify(tool));
       ring.clear();
-      if (b) ring.lineStyle(5, FOCAL.gold, 1).strokeCircle(b.x, toolsY, BR + 4);
-      const f = btns.find((q) => q.id === 'fill');
-      if (f && fillArmed) ring.lineStyle(5, FOCAL.gold, 1).strokeCircle(f.x, toolsY, BR + 4);
+      if (b) ring.lineStyle(5, FOCAL.gold, 1).strokeCircle(b.x, b.y, BR + 4);
+      const f = btns.find((q) => q.id === (fillArmed ? 'fill' : dip ? 'dip' : ''));
+      if (f) ring.lineStyle(5, 0xffffff, 1).strokeCircle(f.x, f.y, BR + 4);
     };
     selectRing();
 
-    const nextBtn: Pill = pill(this, W / 2, Math.min(H - 70, this.T + this.bh * 0.94), this.tt('next'), () => nextCookie(), { fill: FOCAL.pine, alpha: 1, width: 280 });
+    const need = Math.min(NCOOK, queue.length);
+    const nextBtn: Pill = pill(this, W / 2, nextY, this.tt('next'), () => nextCookie(false), { fill: FOCAL.pine, alpha: 1, width: 300 });
+    const doneBtn: Pill = pill(this, W / 2 + 165, nextY, this.tt('finish'), () => nextCookie(true), { fill: FOCAL.pine, alpha: 1, width: 300 }).setVisible(false) as Pill;
+    const layoutBtns = () => {
+      const last = idx + 1 >= queue.length, enough = idx + 1 >= need;
+      nextBtn.setVisible(!last); doneBtn.setVisible(enough);
+      nextBtn.setLabel(this.tt(enough ? 'oneMore' : 'next'));
+      nextBtn.x = enough ? W / 2 - 165 : W / 2; doneBtn.x = last ? W / 2 : W / 2 + 165;
+    };
+    layoutBtns();
     const publish = () => {
       this.info = {
-        cookie: idx, total: NCOOK, cx, cy, R, tipOff: TIP, shape: cur.s,
-        tools: btns.map((b) => ({ id: b.id, x: b.x, y: toolsY })), nextX: nextBtn.x, nextY: nextBtn.y,
-        items: { f: cur.f ?? -1, i: cur.i.length, sp: cur.sp.length / 3, d: cur.d.length / 2 },
+        ...this.info, dipping: !!dip, cookie: idx, total: queue.length, cx, cy, R, tipOff: TIP, shape: cur.s,
+        tools: btns.map((b) => ({ id: b.id, x: b.x, y: b.y })), nextX: nextBtn.x, nextY: nextBtn.y, doneX: doneBtn.visible ? doneBtn.x : undefined, surf,
+        items: { f: cur.f ?? -1, i: cur.i.length, sp: cur.sp.length / 3, d: cur.d.length / 2, dp: cur.dp?.[0] ?? -1 },
       };
+      this.checkOrders(cur);
     };
-    const intro = () => { this.say('decorate', { n: idx + 1, total: NCOOK }); publish(); };
+    const intro = () => {
+      const ord = this.orders.find((r) => !r.done && r.o.s === cur.s);
+      if (ord) this.say('orderNow', { o: this.tt(`o_${ord.o.id}`) }); else this.say('decorate', { n: idx + 1 });
+      for (const r of this.orders) r.card.setAlpha(r === ord || r.done ? 1 : 0.6);
+      publish();
+    };
     intro();
     this.busy = false;
     this.time.delayedCall(4200, () => { if (this.step === 5 && idx === 0 && history.length > 0) this.say('tools'); });
@@ -609,7 +200,8 @@ export default class PryanikiScene extends ChoreScene {
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
       if (this.step !== 5 || this.busy) return;
       downAt = { x: p.x, y: p.y }; moved = 0;
-      const b = btns.find((q) => Math.abs(q.x - p.x) < gap / 2 && Math.abs(toolsY - p.y) < 58);
+      const b = btns.find((q) => Math.abs(q.x - p.x) < 50 && Math.abs(q.y - p.y) < 45);
+      if (dip && (!b || p.y < surf + 60)) { if (Math.abs(p.x - cx) < R * 1.3 && p.y < surf + 90) dip.y0 = p.y; return; }
       if (b) {
         downAt = null;
         this.sfx('tap');
@@ -620,9 +212,13 @@ export default class PryanikiScene extends ChoreScene {
           else if (last === 'sp') cur.sp.splice(-15);
           else if (last === 'd') cur.d.splice(-2);
           else if (last === 'f') cur.f = fillPrev.pop();
+          else if (last === 'dp') cur.dp = dipPrev.pop();
           if (last) { this.sfx('peel', { volume: 0.4 }); dirty = true; publish(); }
           return;
         }
+        if (b.id === 'dip') { fillArmed = false; if (tool.kind !== 'icing') tool = { kind: 'icing', color: 0 }; if (dip) closeDip(); else openDip(); selectRing(); return; }
+        const redip = !!dip && b.tool?.kind === 'icing';
+        closeDip();
         if (b.id === 'fill') {
           fillArmed = !fillArmed;
           if (fillArmed && tool.kind !== 'icing') tool = { kind: 'icing', color: 0 };
@@ -633,6 +229,7 @@ export default class PryanikiScene extends ChoreScene {
           tool = b.tool;
           if (tool.kind !== 'icing') fillArmed = false;
           selectRing(); if (tool.kind === 'icing') bag.setTexture(`pryaniki.bag.${tool.color}`);
+          if (redip) openDip();
         }
         return;
       }
@@ -653,6 +250,14 @@ export default class PryanikiScene extends ChoreScene {
     });
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
       if (this.step !== 5 || !p.isDown || !downAt) return;
+      if (dip) {
+        if (dip.y0 === null) return;
+        const was = dip.off;
+        dip.off = Phaser.Math.Clamp(p.y - dip.y0, 0, R * 1.16);
+        placeDip(dip.off);
+        if (was < R * 0.2 && dip.off >= R * 0.2) this.sfx('drop', { volume: 0.5 });
+        return;
+      }
       moved = Math.max(moved, Math.hypot(p.x - downAt.x, p.y - downAt.y));
       if (!stroke || tool.kind !== 'icing') return;
       const tip = { x: p.x, y: p.y - TIP };
@@ -686,6 +291,22 @@ export default class PryanikiScene extends ChoreScene {
       if (this.step !== 5 || !downAt) return;
       const tap = moved < 10;
       downAt = null;
+      if (dip) {
+        const off = dip.off;
+        dip.y0 = null;
+        if (off < R * 0.22) { placeDip(0); dip.off = 0; return; }
+        dipPrev.push(cur.dp); history.push('dp');
+        cur.dp = [tool.kind === 'icing' ? tool.color : 0, enc((surf - cy - off) / R)];
+        repaint();
+        this.busy = true;
+        this.sfx('squish', { volume: 0.5, pitch: 0.7 });
+        const st = { o: off };
+        this.tweens.add({ targets: st, o: 0, duration: 520, ease: 'Cubic.easeInOut', onUpdate: () => placeDip(st.o), onComplete: () => {
+          this.juice.puff(cx, surf, ICING[cur.dp?.[0] ?? 0], 8); this.sfx('drop', { volume: 0.4, pitch: 1.3 }); this.juice.sparkle(cx, cy + R * 0.5, 0xffffff, 8);
+          closeDip(); this.busy = false; publish();
+        } });
+        return;
+      }
       bag.setVisible(false);
       if (fillArmed && tap && tool.kind === 'icing') {
         const q = norm(p.x, p.y);
@@ -731,71 +352,218 @@ export default class PryanikiScene extends ChoreScene {
       publish();
     });
 
-    const nextCookie = () => {
+    const nextCookie = (done: boolean) => {
       if (this.busy || this.step !== 5) return;
+      closeDip();
       endStroke();
       this.busy = true;
       repaint();
+      this.checkOrders(cur, true);
       this.cookies.push(cur);
-      paintFinished(this, `pryaniki.done.${idx}`, cur);
+      const fly = this.add.image(cx, cy, paintFinished(this, `pryaniki.done.${idx}`, cur)).setScale(dsc).setDepth(60);
       this.sfx('chime', { volume: 0.5 });
       this.juice.sparkle(cx, cy, FOCAL.gold, 12);
-      const fly = this.add.image(cx, cy, `pryaniki.done.${idx}`).setScale(dsc).setDepth(60);
-      const thumbX = 70 + idx * 70, thumbY = this.T - 46;
-      this.tweens.add({ targets: fly, x: thumbX, y: thumbY, scale: 0.17, duration: 600, ease: 'Cubic.easeInOut' });
+      this.done.push(fly);
+      this.tweens.add({ targets: fly, x: 436 + idx * 48, y: this.T - 40, scale: 0.16, duration: 600, ease: 'Cubic.easeInOut' });
       idx++;
-      if (idx >= NCOOK) {
+      if (done || idx >= queue.length) {
+        this.stepUpdate = undefined;
+        this.leftover = [...queue.slice(idx), ...sorted.filter((c) => !queue.includes(c))];
         for (const b of btns) for (const o of b.objs) this.tweens.add({ targets: o, alpha: 0, duration: 300 });
-        this.tweens.add({ targets: [ring, nextBtn, cookieImg, decoImg, shadowImg], alpha: 0, duration: 300 });
+        this.tweens.add({ targets: [ring, nextBtn, doneBtn, cookieImg, decoImg, shadowImg], alpha: 0, duration: 300, onComplete: () => { nextBtn.destroy(); doneBtn.destroy(); } });
+        for (const r of this.orders) this.tweens.add({ targets: r.card, x: -260, duration: 400, delay: 500 });
+        this.marks.deco = this.cookies.filter((c) => c.f !== undefined || c.dp || c.i.length + c.sp.length + c.d.length > 0).length / this.cookies.length;
         this.time.delayedCall(700, () => this.finale());
         return;
       }
-      cur = { s: this.cuts[idx].id, b: bakeLevel, i: [], sp: [], d: [] };
-      history.length = 0;
-      cookieImg.setTexture(cookieKey(this, cur.s, this.bake));
-      dirty = true;
+      cur = blank(idx);
+      history.length = 0; fillPrev.length = 0; dipPrev.length = 0;
+      cookieImg.setTexture(cookieKey(this, cur.s, cur.b / 100));
       repaint();
       cookieImg.setScale(dsc * 0.6); decoImg.setScale(dsc * 0.6);
       this.tweens.add({ targets: [cookieImg, decoImg], scale: dsc, duration: 420, ease: 'Back.easeOut', onComplete: () => { this.busy = false; } });
-      if (idx === NCOOK - 1) nextBtn.setLabel(this.tt('finish'));
+      layoutBtns();
       intro();
     };
   }
 
-  // ───────────────────────── 6. finale ─────────────────────────
+  // ───────────────────────── 6. finish: tree or gift box ─────────────────────────
   private finale(): void {
     this.setStep(6);
-    this.stepUpdate = undefined;
-    this.say('done');
-    const py = this.T + this.bh * 0.5, ps = this.sc;
-    const plate = this.add.image(W / 2, py + 600, 'pryaniki.plate').setScale(ps).setDepth(20);
+    this.busy = true;
+    const py = this.T + this.bh * 0.42, ps = this.sc;
+    const plate = this.add.image(W / 2, py + 700, 'pryaniki.plate').setScale(ps * 1.15).setDepth(20);
     this.tweens.add({ targets: plate, y: py, duration: 600, ease: 'Back.easeOut' });
-    const spots = [[-158, -2, -8], [0, -24, 4], [158, -2, 10]];
-    this.children.list.filter((o) => (o as Phaser.GameObjects.Image).texture?.key?.startsWith?.('pryaniki.done.')).forEach((o) => {
-      const img = o as Phaser.GameObjects.Image;
-      const i = Number(img.texture.key.split('.').pop());
-      const [dx, dy, a] = spots[i] ?? [0, 0, 0];
-      this.time.delayedCall(500 + i * 220, () => {
-        img.setDepth(30 + i);
-        this.juice.arcTo(img, W / 2 + dx * ps, py + dy * ps - 20, 140, 560, () => {
-          this.sfx('thud', { volume: 0.35, pitch: 1.3 });
-          this.juice.sparkle(img.x, img.y, FOCAL.gold, 8);
-        });
-        this.tweens.add({ targets: img, scale: 0.44 * ps, angle: a, duration: 560 });
-      });
+    const n = this.done.length;
+    const home = this.done.map((_, i) => ({ x: W / 2 + (i - (n - 1) / 2) * (n > 3 ? 108 : 150) * ps, y: py - 20 - (i % 2 ? 26 : 0) * ps }));
+    this.done.forEach((img, i) => this.time.delayedCall(400 + i * 180, () => {
+      img.setDepth(30 + i);
+      this.juice.arcTo(img, home[i].x, home[i].y, 140, 500, () => { this.sfx('thud', { volume: 0.35, pitch: 1.3 }); this.juice.sparkle(img.x, img.y, FOCAL.gold, 8); });
+      this.tweens.add({ targets: img, scale: (n > 3 ? 0.36 : 0.44) * ps, angle: (i % 3 - 1) * 7, duration: 500 });
+    }));
+    this.time.delayedCall(1300 + n * 180, () => {
+      this.busy = false;
+      this.sub = 'choose';
+      this.say('choose');
+      const y = this.T + this.bh * 0.84;
+      const btns = (['tree', 'box'] as const).map((k, i) => pill(this, W / 2 + (i ? 170 : -170), y, this.tt(k === 'tree' ? 'toTree' : 'toBox'), () => {
+        if (this.sub !== 'choose') return;
+        this.sub = '';
+        btns.forEach((b) => b.setVisible(false));
+        this.time.delayedCall(300, () => { btns.forEach((b) => b.destroy()); if (k === 'tree') this.pickForTree(plate); else this.packBox(plate); });
+      }, { fill: i ? FOCAL.ornamentRed : FOCAL.pine, alpha: 1, width: 320, height: 96 }));
+      this.info = { ...this.info, treeX: btns[0].x, boxX: btns[1].x, chooseY: y };
     });
-    this.time.delayedCall(1800, () => { this.sfx('sparkle'); this.juice.sparkle(W / 2, py - 30, 0xffffff, 18); });
-    this.time.delayedCall(2600, () => this.complete({ quality: this.quality() }, { day: dayKey(), cookies: this.cookies }));
+  }
+
+  private pickForTree(plate: Img): void {
+    this.sub = 'pick';
+    this.say('pick');
+    this.info = { ...this.info, picks: this.done.map((d) => ({ x: d.x, y: d.y })) };
+    this.taps.set((x, y) => {
+      const i = this.done.reduce((b, d, k) => (Math.hypot(d.x - x, d.y - y) < Math.hypot(this.done[b].x - x, this.done[b].y - y) ? k : b), 0);
+      const img = this.done[i];
+      if (Math.hypot(img.x - x, img.y - y) > 110) return;
+      this.taps.set(undefined);
+      this.sfx('pop');
+      this.tweens.add({ targets: [plate, ...this.done.filter((d) => d !== img)], y: '+=900', duration: 500, ease: 'Cubic.easeIn' });
+      this.ribbon(img, i);
+    });
+  }
+
+  /** Thread the ribbon through the hole, tie it with a tap, hang the cookie on a branch. */
+  private ribbon(img: Img, idx: number): void {
+    const s = 0.8 * this.sc, cx = W / 2, cy = this.T + this.bh * 0.42;
+    const [nx, ny] = holeOf(this.cookies[idx].s);
+    const hx = nx * 160, hy = ny * 160;
+    const g = this.add.graphics(), hole = this.add.graphics();
+    const drawHole = (r: number) => { hole.clear(); hole.fillStyle(0x3a2418).fillCircle(hx, hy, r); hole.lineStyle(4, 0xe8b878, 0.8).beginPath().arc(hx, hy, r + 1, 0.2, 2.9).strokePath(); };
+    const box = this.add.container(img.x, img.y).setDepth(60).setScale(img.scale);
+    this.tweens.killTweensOf(img);
+    box.add([img.setPosition(0, 0).setScale(1).setAngle(0), hole, g]);
+    this.tweens.add({ targets: box, x: cx, y: cy, scale: s, duration: 500, ease: 'Back.easeOut', onComplete: () => {
+      drawHole(13); this.sfx('pop', { volume: 0.5, pitch: 0.8 }); this.juice.puff(cx + hx * s, cy + hy * s, 0xcd8a45, 8);
+      this.sub = 'thread';
+      this.say('thread');
+      const sx = W / 2 + 190, sy = this.T + this.bh * 0.86;
+      const spool = this.add.image(sx, sy, 'pryaniki.spool').setDepth(70).setScale(1.1);
+      const line = this.add.graphics().setDepth(65);
+      const w = { x: cx + hx * s, y: cy + hy * s };
+      this.info = { ...this.info, item: { x: sx, y: sy }, target: w };
+      const trail = (x: number, y: number) => { line.clear(); line.lineStyle(9, 0xa8303c).lineBetween(sx, sy, x, y); line.lineStyle(5, 0xe86a72).lineBetween(sx, sy - 2, x, y - 2); };
+      makeDraggable(this, spool, { liftY: 30, onPick: () => this.sfx('tap'), onMove: trail, onDrop: (x, y) => {
+        if (Math.hypot(x - w.x, y - w.y) > 85) { line.clear(); return false; }
+        spool.disableInteractive(); line.destroy();
+        this.sfx('whoosh', { volume: 0.3 });
+        this.tweens.add({ targets: spool, alpha: 0, scale: 0.3, duration: 250, onComplete: () => spool.destroy() });
+        const loop = (k: number, bow: boolean) => {
+          g.clear();
+          for (const [lw, col] of [[11, 0xa8303c], [6, 0xe86a72]]) { g.lineStyle(lw, col); g.beginPath(); g.moveTo(hx, hy); g.lineTo(hx - 34 * (1 - k * 0.7), hy - 120 - 70 * k); g.moveTo(hx, hy); g.lineTo(hx + 34 * (1 - k * 0.7), hy - 120 - 70 * k); g.strokePath(); }
+          if (bow) { for (const q of [-1, 1]) { g.fillStyle(0xa8303c).fillEllipse(hx + q * 30, hy - 42, 58, 34); g.fillStyle(0xe86a72).fillEllipse(hx + q * 31, hy - 45, 46, 22); } g.fillStyle(0xd8434e).fillCircle(hx, hy - 43, 13); }
+        };
+        loop(0, false);
+        this.sub = 'tie'; this.say('tie');
+        this.info = { ...this.info, item: { x: cx, y: cy } };
+        this.taps.set((x2, y2) => {
+          if (Math.hypot(x2 - cx, y2 - cy) > 240) return;
+          this.taps.set(undefined);
+          loop(1, true); this.sfx('pop'); this.juice.sparkle(w.x, w.y - 40, FOCAL.gold, 12);
+          this.wait(500, () => hang());
+        });
+        return true;
+      } });
+    } });
+    const hang = () => {
+      const by = this.T - 120;
+      const branch = this.add.image(-720, by, 'pryaniki.branch').setOrigin(0, 0.4).setDepth(40);
+      this.tweens.add({ targets: branch, x: -10, duration: 600, ease: 'Back.easeOut' });
+      const tx = 420, tyy = by + 110 + 150 * s;
+      this.tweens.add({ targets: box, y: this.T + this.bh * 0.66, scale: s * 0.8, duration: 500 });
+      this.time.delayedCall(650, () => {
+        this.sub = 'hang'; this.say('hang');
+        this.info = { ...this.info, item: { x: box.x, y: box.y }, target: { x: tx, y: tyy } };
+        box.setSize(340, 360);
+        makeDraggable(this, box, { onPick: () => this.sfx('tap'), onDrop: (x, y) => {
+          if (Math.abs(x - tx) > 260 || y > tyy + 170) return false;
+          box.disableInteractive();
+          this.sfx('bell', { volume: 0.4 });
+          this.tweens.add({ targets: box, x: tx, y: tyy, duration: 260, onComplete: () => { this.juice.sway(box, 5, 1300); this.juice.sparkle(tx, tyy, FOCAL.gold, 18); } });
+          this.say('hung');
+          this.end([this.cookies[idx]], false);
+          return true;
+        } });
+      });
+    };
+  }
+
+  /** Tissue → every cookie → lid → bow, each dragged into the same box. */
+  private packBox(plate: Img): void {
+    const s = this.sc, bx = W / 2, by = this.T + this.bh * 0.36;
+    const back = this.add.image(bx, by + 700, 'pryaniki.boxBack').setScale(s).setDepth(22);
+    const front = this.add.image(bx, by + 118 * s + 700, 'pryaniki.boxFront').setScale(s).setDepth(40);
+    this.tweens.add({ targets: [back, front], y: '-=700', duration: 550, ease: 'Back.easeOut' });
+    const iy = this.T + this.bh * 0.84;
+    this.tweens.add({ targets: plate, y: iy + 20, scale: s, duration: 450 });
+    const n = this.done.length;
+    this.done.forEach((d, i) => { this.tweens.killTweensOf(d); d.setDepth(30 + i); this.tweens.add({ targets: d, x: W / 2 + (i - (n - 1) / 2) * 90 * s, y: iy, scale: 0.28 * s, duration: 450 }); });
+    // the cookies you didn't decorate: grandma outlined them, they are already in the box
+    const extra = this.leftover.slice(0, 3);
+    let packed = 0;
+    const drag = (img: Img, sub: string, end: { x: number; y: number; scale: number; depth: number; angle?: number }, sound: string, then: () => void) => {
+      this.sub = sub;
+      this.info = { ...this.info, item: { x: img.x, y: img.y }, target: { x: bx, y: by } };
+      makeDraggable(this, img, { onPick: () => this.sfx('tap'), onDrop: (x, y) => {
+        if (Math.abs(x - bx) > 250 * s || Math.abs(y - by) > 210 * s) return false;
+        img.disableInteractive();
+        this.sub = '';
+        this.time.delayedCall(170, () => { this.tweens.killTweensOf(img); img.setDepth(end.depth); this.tweens.add({ targets: img, x: end.x, y: end.y, scale: end.scale, angle: end.angle ?? 0, duration: 260, ease: 'Back.easeOut', onComplete: () => { this.sfx(sound, { volume: 0.5 }); this.juice.sparkle(end.x, end.y, FOCAL.gold, 7); then(); } }); });
+        return true;
+      } });
+    };
+    const incoming = (key: string, scale: number, then: (i: Img) => void) => {
+      const img = this.add.image(W / 2, iy + 400, key).setScale(scale).setDepth(80);
+      this.tweens.add({ targets: img, y: iy, duration: 420, ease: 'Back.easeOut', onComplete: () => then(img) });
+    };
+    const inBox: Img[] = [];
+    const next = () => {
+      if (packed < n) {
+        const i = packed++;
+        this.say('pack');
+        drag(this.done[i], 'pack', { x: bx + (i - (n - 1) / 2) * 62 * s, y: by - 6 + (i % 2) * 18, scale: 0.34 * s, depth: 32 + i, angle: (i % 3 - 1) * 12 }, 'paper', next);
+        inBox.push(this.done[i]);
+        return;
+      }
+      this.tweens.add({ targets: plate, alpha: 0, y: '+=300', duration: 300 });
+      this.say('lid');
+      incoming('pryaniki.lid', s, (lid) => drag(lid, 'lid', { x: bx, y: by + 22 * s, scale: s, depth: 50 }, 'thud', () => {
+        inBox.forEach((o) => o.setVisible(false));
+        this.say('bow');
+        incoming('pryaniki.bow', s, (bow) => drag(bow, 'bow', { x: bx, y: by - 40 * s, scale: 1.15 * s, depth: 55 }, 'sparkle', () => { this.say('packed'); this.sfx('jingle', { volume: 0.4 }); this.juice.sparkle(bx, by, FOCAL.gold, 24); this.end([], true); }));
+      }));
+    };
+    this.time.delayedCall(600, () => {
+      this.say('tissue');
+      incoming('pryaniki.tissue', 1.05 * s, (tis) => drag(tis, 'tissue', { x: bx, y: by + 8 * s, scale: 1.05 * s, depth: 24 }, 'paper', () => {
+        extra.forEach((c, i) => { const im = this.add.image(bx + (i - (extra.length - 1) / 2) * 96 * s, by - 20 * s, paintFinished(this, `pryaniki.extra.${i}`, plainDeco(c.id, c.b), 1, 60)).setScale(0).setDepth(26); inBox.push(im); this.tweens.add({ targets: im, scale: 0.85 * s, duration: 300, delay: i * 90, ease: 'Back.easeOut' }); });
+        inBox.push(tis);
+        next();
+      }));
+    });
+  }
+
+  private end(tree: Cookie[], box: boolean): void {
+    this.sub = 'end';
+    const prev = (store.chore('pryaniki').state ?? {}) as Partial<PryanikiState>;
+    const old = (Array.isArray(prev.tree) ? prev.tree : []).filter(isCookie);
+    const state: PryanikiState = { day: dayKey(), cookies: this.cookies, tree: [...old, ...tree].slice(-3), box };
+    this.wait(1900, () => this.complete({ quality: this.quality() }, state));
   }
 
   private quality(): number {
-    const p = this.bake;
-    const qBake = p >= 0.78 && p <= 1.05 ? 1 : p < 0.78 ? 0.8 : 0.85;
-    const qCare = Phaser.Math.Clamp(1 - 0.08 * this.wrongs, 0.5, 1);
-    const qDeco = this.cookies.filter((c) => c.f !== undefined || c.i.length + c.sp.length + c.d.length > 0).length / NCOOK;
-    const q = 0.45 * qBake + 0.3 * qCare + 0.25 * qDeco;
-    this.info = { ...this.info, qBake, qCare, qDeco, quality: q };
-    return q;
+    const w: Record<string, number> = { melt: 0.12, spice: 0.12, roll: 0.14, cut: 0.17, bake: 0.27, deco: 0.18 };
+    const bonus = this.orders.filter((r) => r.done).length * 0.06;
+    const q = Object.entries(w).reduce((a, [k, v]) => a + v * (this.marks[k] ?? 0.7), 0) + bonus;
+    this.info = { ...this.info, quality: q, bonus };
+    return Math.min(1, q);
   }
 }
-
