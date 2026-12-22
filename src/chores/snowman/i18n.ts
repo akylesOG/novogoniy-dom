@@ -28,6 +28,8 @@ const strings: Strings = {
     saved: 'Наряд сохранён!',
     done: 'Готово',
     hooray: 'Ура, какой снеговик!',
+    callBuka: 'Позвать Буку',
+    bukaGrin: 'Ой! Это Бука — он шутник…',
   },
   en: {
     title: 'Build a snowman',
@@ -56,6 +58,8 @@ const strings: Strings = {
     saved: 'Outfit saved!',
     done: 'Done',
     hooray: 'Hooray, what a snowman!',
+    callBuka: 'Call Buka',
+    bukaGrin: 'Oh! It’s Buka — what a prankster…',
   },
 };
 

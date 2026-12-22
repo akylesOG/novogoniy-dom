@@ -16,6 +16,7 @@ import {
   type Kind, type SavedItem, type SnapCtx, type SnowmanState, type Spot,
 } from './geom';
 import { addScenery } from './scenery';
+import { makeBuka } from './buka';
 
 type Step = 'roll' | 'stack' | 'dress' | 'done';
 
@@ -75,6 +76,7 @@ export default class SnowmanScene extends ChoreScene {
   private nextId = 1;
   private bowl = { x: 0, y: 0, img: null as Phaser.GameObjects.Image | null };
   private doneBtn?: Pill;
+  private bukaBtn?: Pill;
   private doneShown = false;
   private revisit = false;
   private busy = false;
@@ -130,7 +132,11 @@ export default class SnowmanScene extends ChoreScene {
     if (store.isDoneToday('snowman') && isState(saved) && saved.day === dayKey()) this.restore(saved);
     else this.spawnBall(0);
 
-    (window as unknown as { __snowman: () => unknown }).__snowman = () => this.debugInfo();
+    this.bukaBtn = pill(this, W / 2, this.rows.top + 220, this.tt('callBuka'), () => this.callBuka(),
+      { icon: '❄', fill: 0x4a5a86, alpha: 0.92, width: 340, height: 70, fontSize: 28 });
+    this.bukaBtn.setDepth(2001).setVisible(this.revisit);
+    const hook = Object.assign(() => this.debugInfo(), { callBuka: () => this.callBuka() });
+    (window as unknown as { __snowman: unknown }).__snowman = hook;
   }
 
   private reset(): void {
@@ -720,6 +726,89 @@ export default class SnowmanScene extends ChoreScene {
     });
     this.say('already');
     this.afterChange();
+    this.bukaBtn?.setVisible(true);
+  }
+
+  /**
+   * Бука runs in, winds up, bumps the snowman apart (parts tumble and burst into snow), laughs and runs off.
+   * Then ONLY the saved build state is cleared (stars / daily payout untouched) and the scene restarts fresh.
+   */
+  private callBuka(): boolean {
+    const f = this.fig;
+    if (!f || !this.revisit || this.step !== 'dress' || this.busy || this.drag) return false;
+    this.busy = true;
+    this.step = 'done';
+    this.bukaBtn?.setVisible(false);
+    this.doneBtn?.setVisible(false);
+    const side = f.cont.x > W / 2 ? 1 : -1;                  // he comes from the roomier side (+1 = right)
+    const gy = f.cont.y + 8;
+    const standX = f.cont.x + side * (f.g.rb + 62);
+    const b = makeBuka(this, side > 0 ? W + 90 : -90, gy, this.ballTint);
+    b.cont.setDepth(depthAt(gy) + 5).setScale(-side * 1, 1);
+    const face = -side;                                       // art faces right
+    const sc = (x: number, y: number) => b.cont.setScale(face * x, y);
+    this.kid?.lookAt(standX);
+    this.sfx('snowstep', { volume: 0.3 });
+    const tick = () => b.trot(this.time.now);
+    // 1) runs in
+    this.tweens.add({ targets: b.cont, x: standX, duration: 900, ease: 'Sine.easeOut', onUpdate: tick, onComplete: () => {
+      b.trot(0);
+      this.setHint(this.tt('bukaGrin'));
+      // 2) anticipation: leans back, squashes, eyes on the target
+      this.tweens.addCounter({ from: 0, to: 1, duration: 520, ease: 'Sine.easeInOut', onUpdate: (t) => { const v = t.getValue() ?? 0; sc(1 + 0.12 * v, 1 - 0.14 * v); b.cont.setAngle(-face * -10 * v); } });
+      this.tweens.add({ targets: b.feet[0], y: b.feet[0].y - 10, duration: 260, yoyo: true, delay: 200 });
+      this.time.delayedCall(560, () => {
+        // 3) the bump
+        this.tweens.addCounter({ from: 0, to: 1, duration: 130, ease: 'Cubic.easeIn', onUpdate: (t) => { const v = t.getValue() ?? 0; sc(1.12 - 0.02 * v, 0.86 + 0.18 * v); b.cont.x = standX - side * 38 * v; b.cont.setAngle(face * 12 * v); } });
+        this.time.delayedCall(120, () => this.knockApart(side, b.cont.x, gy));
+        // 4) laugh, then trot off
+        this.time.delayedCall(900, () => {
+          this.sfx('giggle', { volume: 0.5 });
+          this.tweens.add({ targets: b.cont, y: gy - 14, duration: 150, yoyo: true, repeat: 3, ease: 'Sine.easeOut' });
+          this.tweens.addCounter({ from: 0, to: 1, duration: 600, onUpdate: (t) => { const v = t.getValue() ?? 0; b.cont.setAngle(Math.sin(v * 24) * 6); sc(1, 1); } });
+          this.time.delayedCall(700, () => {
+            b.cont.setAngle(0).setScale(side * 1, 1);          // turns around
+            this.tweens.add({ targets: b.cont, x: side > 0 ? W + 120 : -120, duration: 800, ease: 'Sine.easeIn', onUpdate: tick, onComplete: () => {
+              b.cont.destroy();
+              store.setChoreState('snowman', null);
+              this.scene.restart();
+            } });
+          });
+        });
+      });
+    } });
+    return true;
+  }
+
+  /** Every part flies off with a hop, tumbles, lands and bursts into snow. */
+  private knockApart(side: number, bx: number, gy: number): void {
+    const f = this.fig!;
+    this.sfx('thud', { volume: 0.55 });
+    this.sfx('whoosh', { volume: 0.3, pitch: 1.1 });
+    this.cameras.main.shake(140, 0.004);
+    this.juice.puff(f.cont.x + side * f.g.rb * 0.7, f.cont.y - f.g.rb * 0.8, FOCAL.snow, 12);
+    this.tweens.add({ targets: f.shadow, alpha: 0, duration: 500 });
+    const parts = [...f.back.list, ...f.balls.list, ...f.front.list] as Phaser.GameObjects.Container[];
+    const dir = -side;
+    parts.forEach((p, i) => {
+      const isBall = p instanceof Phaser.GameObjects.Container;
+      const height = Math.max(0, -p.y) / (f.g.rb * 3);
+      const dx = dir * (90 + height * 220 + Math.random() * 120);
+      const rise = 80 + Math.random() * 110 + height * 90;
+      const ground = isBall ? -f.g.rs * 0.3 : -8;
+      const wx = () => f.cont.x + p.x, wy = () => f.cont.y + p.y;
+      const delay = i % 5 * 18;
+      this.tweens.add({ targets: p, x: p.x + dx, duration: 760, delay, ease: 'Quad.easeOut' });
+      this.tweens.add({ targets: p, angle: p.angle + dir * (240 + Math.random() * 300), duration: 760, delay });
+      this.tweens.add({ targets: p, y: p.y - rise, duration: 300, delay, ease: 'Sine.easeOut', onComplete: () => {
+        this.tweens.add({ targets: p, y: Math.min(ground + Math.random() * 30, 20), duration: 460, ease: 'Bounce.easeOut', onComplete: () => {
+          this.juice.puff(wx(), wy(), FOCAL.snow, isBall ? 12 : 4);
+          if (isBall) this.sfx('pop', { volume: 0.25, pitch: 0.9 + Math.random() * 0.4 });
+          this.tweens.add({ targets: p, alpha: 0, scale: (p.scale || 1) * 0.5, duration: 260, delay: 80 + Math.random() * 120, onComplete: () => p.destroy() });
+        } });
+      } });
+    });
+    void bx; void gy;
   }
 
   private stateNow(): SnowmanState {

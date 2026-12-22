@@ -143,6 +143,24 @@ try {
   const after = await r.save();
   assert.equal(after.stars, before, 'no star farming');
   assert.equal(after.chores.snowman.timesDone, 1);
+  // Call Buka: he knocks the snowman apart, state resets, scene is buildable again, stars untouched
+  const b = await h.open('chore:snowman', { time, lang, reset: '0' });
+  await b.wait(600);
+  await b.shot(`${P}-10-before-buka`);
+  // fast-forward the animation (keeps the check quick on slow machines)
+  await b.eval(() => { const sc = window.__game.scene.getScene('chore:snowman'); sc.tweens.timeScale = 6; sc.time.timeScale = 6; });
+  assert.ok(await b.eval(() => window.__snowman.callBuka()), 'callBuka accepted');
+  await b.wait(1000);
+  await b.shot(`${P}-11-buka`);
+  await b.page.waitForFunction(() => { const i = window.__snowman(); return i.step === 'roll' && !i.revisit; }, null, { timeout: 90000 });
+  const bi = await b.eval(() => window.__snowman());
+  assert.ok(bi.ball && bi.items.every((i) => !i.placed), 'fresh buildable scene');
+  const bs = await b.save();
+  assert.ok(!bs.chores.snowman.state, 'saved build state reset');
+  assert.equal(bs.chores.snowman.timesDone, 1);
+  assert.equal(bs.stars, after.stars, 'stars unchanged');
+  await b.shot(`${P}-12-after-buka`);
+  await b.page.close();
   console.log('✓ snowman: completed, stars =', save.stars, 'bestStars =', save.chores.snowman.bestStars);
 } finally {
   await h.close();
