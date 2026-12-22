@@ -1,11 +1,11 @@
 import type { ChoreDef } from '../../core/registry';
-import { defaultStars } from '../../core/stars';
 import ShovelScene from './Scene';
 import strings from './i18n';
 
 /**
- * Snow shoveling. The hub already draws the path snowy / shoveled from store.isDoneToday('shovel'),
- * so no hubState here. Saved state: { day, clearedPct, bonusStar }.
+ * Yard work in a snowstorm: shovel the paths, sand the ice, sweep the porch, then turn the snow into an ice slide.
+ * The hub draws the path snowy / shovelled from store.isDoneToday('shovel').
+ * Saved state: { day, clearedPct, bonusStar, finds?, slides? } (the last two are optional: older saves lack them).
  */
 const def: ChoreDef = {
   id: 'shovel',
@@ -15,7 +15,8 @@ const def: ChoreDef = {
   order: 30,
   scene: ShovelScene,
   strings,
-  stars: (r) => defaultStars(r, 70),
+  // quality = tidy paths, aimed throws, hill height, no slips, finds (see README) → ≥0.8 ★★★, ≥0.55 ★★, else ★
+  stars: (r) => (r.quality >= 0.8 ? 3 : r.quality >= 0.55 ? 2 : 1),
   resets: 'daily',
 };
 

@@ -1,111 +1,119 @@
-import type { Geo } from './geometry';
+import { W } from '../../core/style';
+import { distTo, type Yard } from './geometry';
+
+/** Cell counts as clear below this amount (a light dusting is fine). */
+export const CLEAR = 0.3;
 
 /**
- * CPU mirror of the snow on the path: a coarse grid (default 24×40) over the path's bounding box.
- * Every brush stamp clears the cells whose centers fall inside the (rotated) blade footprint, so
- * progress is O(1) to read (running counters) — no GPU read-back ever.
+ * CPU mirror of the snow: a coarse grid over the whole yard. Cells on a route count toward its goal through running
+ * counters, so progress is O(1) to read and there is never a GPU read-back. Snow can come back (storm, spills, the dog).
  */
 export class SnowGrid {
-  readonly cols: number;
+  static readonly CW = 12;
+  static readonly CH = 10;
+  readonly cols = Math.ceil(W / SnowGrid.CW);
   readonly rows: number;
-  readonly x0: number;
   readonly y0: number;
-  readonly cw: number;
-  readonly ch: number;
-  /** 0 = not path, 1 = path interior, 2 = path edge band */
-  readonly kind: Uint8Array;
-  /** snow amount per cell (0 when cleared) */
+  /** 0 = wild snow, else route index + 1 */
+  readonly route: Uint8Array;
   readonly amount: Float32Array;
-  readonly total: number;
-  readonly totalEdge: number;
-  cleared = 0;
-  clearedEdge = 0;
+  /** signed distance to the nearest path edge (< 0 = on a path) */
+  readonly edge: Float32Array;
+  readonly pathCells: number[] = [];
+  readonly total = [0, 0, 0, 0];
+  readonly clear = [0, 0, 0, 0];
 
-  constructor(geo: Geo, depth: number, noise: () => number, cols = 24, rows = 40) {
-    this.cols = cols;
-    this.rows = rows;
-    const yA = geo.yGate, yB = geo.yBottom;
-    let minX = Infinity, maxX = -Infinity;
-    for (let y = yA; y <= yB; y += 4) {
-      minX = Math.min(minX, geo.center(y) - geo.half(y));
-      maxX = Math.max(maxX, geo.center(y) + geo.half(y));
-    }
-    this.x0 = minX;
-    this.y0 = yA;
-    this.cw = (maxX - minX) / cols;
-    this.ch = (yB - yA) / rows;
-    this.kind = new Uint8Array(cols * rows);
-    this.amount = new Float32Array(cols * rows);
-    let total = 0, edge = 0;
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const { x, y } = this.cellCenter(c, r);
-        const off = Math.abs(x - geo.center(y)) / geo.half(y);
-        if (off > 0.96) continue;
-        const i = r * cols + c;
-        const isEdge = off > 0.62;
-        this.kind[i] = isEdge ? 2 : 1;
-        // edges a touch shallower, a little per-cell variation; nearer cells hold more (bigger on screen)
-        this.amount[i] = depth * (isEdge ? 0.8 : 1) * (0.85 + 0.3 * noise()) * (0.55 + 0.45 * geo.s(y));
-        total++;
-        if (isEdge) edge++;
+  constructor(yard: Yard) {
+    this.y0 = yard.yTop + 24;
+    this.rows = Math.ceil((yard.yS + 6 - this.y0) / SnowGrid.CH);
+    const n = this.cols * this.rows;
+    this.route = new Uint8Array(n);
+    this.amount = new Float32Array(n).fill(1);
+    this.edge = new Float32Array(n).fill(999);
+    for (let i = 0; i < n; i++) {
+      const { x, y } = this.center(i);
+      for (let k = 0; k < yard.routes.length; k++) {
+        const r = yard.routes[k], d = distTo(r.pts, x, y) - r.hw * yard.s(y);
+        this.edge[i] = Math.min(this.edge[i], d);
+        if (d < -3 && !this.route[i]) { this.route[i] = k + 1; this.total[k]++; this.pathCells.push(i); }
       }
     }
-    this.total = total;
-    this.totalEdge = edge;
   }
 
-  cellCenter(c: number, r: number): { x: number; y: number } {
-    return { x: this.x0 + (c + 0.5) * this.cw, y: this.y0 + (r + 0.5) * this.ch };
+  center(i: number): { x: number; y: number } {
+    return { x: ((i % this.cols) + 0.5) * SnowGrid.CW, y: this.y0 + (Math.floor(i / this.cols) + 0.5) * SnowGrid.CH };
   }
 
-  cellAt(x: number, y: number): number {
-    const c = Math.floor((x - this.x0) / this.cw), r = Math.floor((y - this.y0) / this.ch);
-    if (c < 0 || r < 0 || c >= this.cols || r >= this.rows) return -1;
-    return r * this.cols + c;
+  at(x: number, y: number): number {
+    const c = Math.floor(x / SnowGrid.CW), r = Math.floor((y - this.y0) / SnowGrid.CH);
+    return c < 0 || r < 0 || c >= this.cols || r >= this.rows ? -1 : r * this.cols + c;
   }
 
-  isClear(i: number): boolean {
-    return i < 0 || this.kind[i] === 0 || this.amount[i] === 0;
+  private set(i: number, v: number): void {
+    const k = this.route[i] - 1;
+    if (k >= 0) this.clear[k] += (v < CLEAR ? 1 : 0) - (this.amount[i] < CLEAR ? 1 : 0);
+    this.amount[i] = v;
+  }
+
+  /** Visit cells within radius r of (x, y); f gets (cell, dx, dy, distance). */
+  each(x: number, y: number, r: number, f: (i: number, dx: number, dy: number, d: number) => void): void {
+    const c0 = Math.max(0, Math.floor((x - r) / SnowGrid.CW)), c1 = Math.min(this.cols - 1, Math.floor((x + r) / SnowGrid.CW));
+    const r0 = Math.max(0, Math.floor((y - r - this.y0) / SnowGrid.CH)), r1 = Math.min(this.rows - 1, Math.floor((y + r - this.y0) / SnowGrid.CH));
+    for (let q = r0; q <= r1; q++) {
+      for (let c = c0; c <= c1; c++) {
+        const dx = (c + 0.5) * SnowGrid.CW - x, dy = this.y0 + (q + 0.5) * SnowGrid.CH - y, d = Math.hypot(dx, dy);
+        if (d <= r) f(q * this.cols + c, dx, dy, d);
+      }
+    }
   }
 
   /**
-   * Clear the blade footprint centered at (x, y). (ux, uy) = unit push direction; the blade spans
-   * ±halfW across it and ±halfD along it. Returns the snow amount removed.
+   * Clear the blade footprint (push direction u, ±hw across, ±hd along); `only` limits it to cells thinner than that.
+   * Returns what was taken: `got` in snow units, `wild` = the part from beside the path.
    */
-  clearBlade(x: number, y: number, ux: number, uy: number, halfW: number, halfD: number): number {
-    const reach = halfW + halfD;
-    const c0 = Math.max(0, Math.floor((x - reach - this.x0) / this.cw));
-    const c1 = Math.min(this.cols - 1, Math.floor((x + reach - this.x0) / this.cw));
-    const r0 = Math.max(0, Math.floor((y - reach - this.y0) / this.ch));
-    const r1 = Math.min(this.rows - 1, Math.floor((y + reach - this.y0) / this.ch));
-    let got = 0;
-    for (let r = r0; r <= r1; r++) {
-      for (let c = c0; c <= c1; c++) {
-        const i = r * this.cols + c;
-        if (!this.kind[i] || this.amount[i] === 0) continue;
-        const dx = this.x0 + (c + 0.5) * this.cw - x, dy = this.y0 + (r + 0.5) * this.ch - y;
-        const along = dx * ux + dy * uy;
-        const across = -dx * uy + dy * ux;
-        if (Math.abs(across) > halfW || Math.abs(along) > halfD) continue;
-        got += this.amount[i];
-        this.amount[i] = 0;
-        this.cleared++;
-        if (this.kind[i] === 2) this.clearedEdge++;
-      }
-    }
-    return got;
+  blade(x: number, y: number, ux: number, uy: number, hw: number, hd: number, only = 9): { got: number; wild: number } {
+    let got = 0, wild = 0;
+    this.each(x, y, hw + hd, (i, dx, dy) => {
+      if (Math.abs(dx * ux + dy * uy) > hd || Math.abs(-dx * uy + dy * ux) > hw) return;
+      const a = this.amount[i];
+      if (a <= 0 || a > only) return;
+      const v = this.route[i] ? a : a * 0.5;
+      got += v;
+      if (!this.route[i]) wild += v;
+      this.set(i, 0);
+    });
+    return { got, wild };
   }
 
-  get pct(): number { return this.total ? this.cleared / this.total : 1; }
-  get edgePct(): number { return this.totalEdge ? this.clearedEdge / this.totalEdge : 1; }
+  /** Snow lands at (x, y), densest in the middle. Returns how many path cells it touched. */
+  drop(x: number, y: number, r: number, amt: number): number {
+    let n = 0;
+    this.each(x, y, r, (i, _dx, _dy, d) => {
+      this.set(i, Math.min(1, this.amount[i] + amt * (1 - 0.7 * (d / r))));
+      if (this.route[i]) n++;
+    });
+    return n;
+  }
 
-  /** Centers of cells still under snow (for tests / hints). */
-  remaining(max = 400): { x: number; y: number }[] {
+  /** Fraction (0..1) of path cells within r that are bare. */
+  bare(x: number, y: number, r: number): number {
+    let n = 0, c = 0;
+    this.each(x, y, r, (i) => { if (this.route[i]) { n++; if (this.amount[i] < CLEAR) c++; } });
+    return n ? c / n : 0;
+  }
+
+  pct(k: number): number { return this.total[k] ? this.clear[k] / this.total[k] : 1; }
+
+  get allPct(): number {
+    let c = 0, t = 0;
+    for (let k = 0; k < 4; k++) { c += this.clear[k]; t += this.total[k]; }
+    return c / t;
+  }
+
+  /** Centres of path cells still under snow (tests / hints). */
+  remaining(k: number, max = 500): { x: number; y: number }[] {
     const out: { x: number; y: number }[] = [];
-    for (let i = 0; i < this.kind.length && out.length < max; i++) {
-      if (this.kind[i] && this.amount[i] > 0) out.push(this.cellCenter(i % this.cols, Math.floor(i / this.cols)));
-    }
+    for (const i of this.pathCells) if (this.route[i] === k + 1 && this.amount[i] >= CLEAR && out.length < max) out.push(this.center(i));
     return out;
   }
 }
