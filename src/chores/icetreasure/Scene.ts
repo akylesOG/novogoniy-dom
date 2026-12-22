@@ -1,365 +1,533 @@
 import Phaser from 'phaser';
 import { ChoreScene } from '../../core/ChoreScene';
-import { addLampGlow, addSnowStreaks, applyCinematicLook, ensureLookTextures, LOOK_TEX } from '../../core/look';
+import { dayKey } from '../../core/clock';
+import { addLampGlow, addSnowStreaks, applyCinematicLook, ensureLookTextures } from '../../core/look';
 import { store } from '../../core/save';
-import { FOCAL, FONT_UI, H, W, hex } from '../../core/style';
-import { pill, type Pill } from '../../core/ui';
-import { bakeItems, bakePatch, bakeScene, blurKey, ITEMS, itemKey, KEYS, PH, PW, sceneKey, WEIGHT, type Item } from './art';
+import { FOCAL, FONT_UI, H, W, hex, lerpColor } from '../../core/style';
+import { label, pill, title, type Pill } from '../../core/ui';
+import { createKid, preloadKid, type Kid } from '../../kid';
+import { bakeDig, bakeItems, bakePaper, bakePond, itemKey, KEYS, lifeKey, lmKey, MS, PAPER_H } from './art';
+import { CX, CY, inIce, ITEMS, makeMap, SETS, setOf, START, STEP, WH, WW, type Book, type Item, type PondMap, type Spot } from './data';
+import { Dig } from './dig';
 
 type Img = Phaser.GameObjects.Image;
-type St = 'brush' | 'polish' | 'chip' | 'end';
-interface Found { found: Partial<Record<Item, number>>; last: Item[] }
-interface Slot { item: Item; lx: number; ly: number; blur: Img; sharp: Img; avg: number; ready: boolean; hits: number; done: boolean; rays: number[]; busy: boolean }
+type Mode = 'map' | 'walk' | 'dig' | 'cut' | 'shelf' | 'end';
+interface LiveSpot extends Spot { glint: Img; flag?: Img; seen: boolean; dug: boolean; hinted: boolean; clear: boolean }
+interface LiveThin { x: number; y: number; r: number; stress: number; stage: number; img: Img }
+interface Peek { x: number; y: number; img: Img; spot?: LiveSpot }
 
-const D = { ice: 2, hole: 3, blur: 4, sharp: 5, crack: 6, frost: 7, snow: 8, fx: 12, hammer: 14, fly: 15 } as const;
-const TOTAL = 4, CS = 20, GX = PW / CS, GY = PH / CS;
-const SPOTS: [number, number][] = [[150, 140], [440, 160], [160, 410], [440, 400]];
+/** Knock reach, hollow radius, magnifier reach (world units). */
+const REACH = 170, HOLLOW = 66, LENS_REACH = 340, SPEED = 330;
+/** «O Tannenbaum» (traditional): [semitones, beats] */
+const TUNE: [number, number][] = [[-5, 1], [0, 0.75], [0, 0.25], [0, 1.5], [2, 0.5], [4, 0.75], [4, 0.25], [4, 1.5], [4, 0.5], [2, 0.5], [4, 0.5], [5, 1], [-1, 1], [2, 1], [0, 1]];
 
 /**
- * ICE TREASURES on the pond (room 'pond'). Brush the snow off (swipe) → polish the frost (circles) → items frozen in the
- * ice turn from blurry to sharp → tap a clear item to chip it free with a hammer (3 hits) → it flies to the tray. 4 per run.
- * Saved state = the found collection { found, last }.
+ * ICE TREASURES on the pond (room 'pond'). A seeded daily map with riddles («N steps <dir> from <landmark>») → slide the kid over a scrolling
+ * top-down pond → knock (warmer / colder / hollow) or peek with the magnifier → keep off thin ice → dig each find out (dig.ts) → shelf → result.
+ * The pond lives in one `world` container that is moved instead of the camera, so the shared UI stays put.
  */
 export default class IceTreasureScene extends ChoreScene {
-  private st: St = 'brush';
+  private mode: Mode = 'map';
   private fast = false;
-  private px = 60;
-  private py = 300;
-  private R = 46;
-  private needHits = 3;
-  private snowNeed = 0.86;
-  private frostNeed = 0.86;
-  private seq: Item[] = [];
-  private book: Found = { found: {}, last: [] };
-  private slots: Slot[] = [];
-  private snowCells = new Uint8Array(GX * GY);
-  private frostCells = new Float32Array(GX * GY);
-  private snowPct = 0;
-  private frostPct = 0;
-  private snowRT!: Phaser.GameObjects.RenderTexture;
-  private frostRT!: Phaser.GameObjects.RenderTexture;
-  private brushImg!: Img;
-  private crackG!: Phaser.GameObjects.Graphics;
-  private holeG!: Phaser.GameObjects.Graphics;
-  private flakes!: Phaser.GameObjects.Particles.ParticleEmitter;
-  private chips!: Phaser.GameObjects.Particles.ParticleEmitter;
-  private count!: Pill;
-  private trayY = 0;
-  private trayImgs: (Img | undefined)[] = [];
-  private found: Item[] = [];
-  private misses = 0;
-  private lastX = 0;
-  private lastY = 0;
-  private lastAng = 0;
-  private hasLast = false;
-  private curl = 0;
-  private sndT = 0;
-  private dirty = false;
+  private done0 = 0;
+  private book: Book = { found: {}, last: [] };
+  private map!: PondMap;
+  private world!: Phaser.GameObjects.Container;
+  private kid!: Kid;
+  private kx = START.x;
+  private ky = START.y;
+  private vx = 0;
+  private vy = 0;
+  private target: { x: number; y: number } | null = null;
+  private spots: LiveSpot[] = [];
+  private thin: LiveThin[] = [];
+  private peeks: Peek[] = [];
+  private rings: Img[] = [];
+  private ringI = 0;
+  private trail!: Phaser.GameObjects.Particles.ParticleEmitter;
+  private trailT = 0;
   private hammer!: Img;
-  private busy = 0;
-  private isNew = false;
+  private dig!: Dig;
+  // input
+  private press = false;
+  private follow = false;
+  private pAt = 0;
+  private pFrames = 0;
+  private p0 = { x: 0, y: 0 };
+  private pt = { x: 0, y: 0 };
+  private lockT = 0;
+  // knocking
+  private knockT = 0;
+  private lastSpot: LiveSpot | null = null;
+  private lastD = 0;
+  // magnifier
+  private lensOn = false;
+  private lens!: Phaser.GameObjects.Container;
+  private lensFrost!: Img;
+  private lensT = 0;
+  private lw = { x: 0, y: 0 };
+  // hud + overlays
+  private tools: (Phaser.GameObjects.Container | Phaser.GameObjects.Text)[] = [];
+  private toolPos: Record<string, { x: number; y: number }> = {};
+  private digBtn!: Pill;
+  private count!: Pill;
+  private overlay?: Phaser.GameObjects.Container;
+  private shelfBtn?: Pill;
+  private bubble?: Phaser.GameObjects.Container;
+  private hintUsed = false;
+  private toldFisher = false;
+  private slips = 0;
+  private dmg = 0;
+  private found: Item[] = [];
 
   constructor() { super('icetreasure'); }
+  preload(): void { preloadKid(this); }
 
   protected build(): void {
     Object.assign(this, {
-      st: 'brush', slots: [], snowCells: new Uint8Array(GX * GY), frostCells: new Float32Array(GX * GY), snowPct: 0, frostPct: 0,
-      found: [], misses: 0, hasLast: false, curl: 0, sndT: 0, dirty: false, busy: 0, trayImgs: [], isNew: false,
+      mode: 'map', kx: START.x, ky: START.y, vx: 0, vy: 0, target: null, spots: [], thin: [], peeks: [], rings: [], ringI: 0, press: false, follow: false,
+      lockT: 0, knockT: 0, lastSpot: null, lastD: 0, lensOn: false, lensT: 0, tools: [], toolPos: {}, overlay: undefined, shelfBtn: undefined, bubble: undefined,
+      hintUsed: false, toldFisher: false, slips: 0, dmg: 0, found: [], trailT: 0,
     });
-    const q = new URLSearchParams(location.search);
+    const q = new URLSearchParams(location.search), rec = store.chore('icetreasure');
     this.fast = q.get('iceFast') === '1';
-    this.R = this.fast ? 78 : 46;
-    this.needHits = this.fast ? 2 : 3;
-    this.snowNeed = this.fast ? 0.6 : 0.86;
-    this.frostNeed = this.fast ? 0.6 : 0.86;
-    this.seq = (q.get('iceSeq') ?? '').split(',').filter((s): s is Item => (ITEMS as string[]).includes(s)).slice(0, TOTAL);
-    const saved = store.chore('icetreasure').state as Partial<Found> | undefined;
-    this.book = { found: { ...(saved?.found ?? {}) }, last: [] };
-    this.px = (W - PW) / 2;
-    this.py = Math.round(Math.max(this.rows.top + 230, H * 0.5 - PH / 2 - 60));
-    this.trayY = Math.min(this.py + PH + 96, this.rows.bottom - 70);
-    const { px, py } = this;
+    this.done0 = rec.timesDone;
+    const saved = rec.state as Partial<Book> | undefined;
+    this.book = { found: { ...(saved?.found ?? {}) }, last: [], sets: [...(saved?.sets ?? [])], intact: { ...(saved?.intact ?? {}) } };
+    const seq = (q.get('iceSeq') ?? '').split(',').filter((s): s is Item => (ITEMS as string[]).includes(s));
+    const lg = q.get('iceLegend');
+    this.map = makeMap(q.get('iceMap') ?? `${dayKey()}#${this.done0}`, this.done0, this.book, { seq, legend: lg === null ? undefined : lg === '1' });
 
-    bakeScene(this, H);
-    bakePatch(this);
-    bakeItems(this);
+    bakePond(this); bakeDig(this); bakeItems(this); bakePaper(this);
     ensureLookTextures(this);
-    this.add.image(0, 0, sceneKey(H)).setOrigin(0).setDepth(0);
-    // soft shadow + snowy rim around the patch, dusk light on the ice
-    const sh = this.add.graphics().setDepth(1);
-    sh.fillStyle(0x2b3a78, 0.28); sh.fillRoundedRect(px - 6, py + 10, PW + 12, PH + 12, 52);
-    sh.fillStyle(0xf4f8ff, 1); sh.fillRoundedRect(px - 14, py - 14, PW + 28, PH + 28, 58);
-    sh.fillStyle(0xcfdcf4, 1); sh.fillRoundedRect(px - 14, py + PH - 6, PW + 28, 20, 12);
-    this.add.image(px, py, KEYS.ice).setOrigin(0).setDepth(D.ice);
-    addLampGlow(this, px + 70, py + 40, 0xffa646, 260, { depth: D.ice + 0.5, alpha: 0.5 });
-
-    this.holeG = this.add.graphics().setDepth(D.hole);
-    this.crackG = this.add.graphics().setDepth(D.crack);
-    this.pickItems().forEach((item, i) => this.addSlot(item, i));
-
-    // frost + snow layers (erasable)
-    this.frostRT = this.add.renderTexture(px, py, PW, PH).setOrigin(0).setDepth(D.frost);
-    this.frostRT.stamp(KEYS.frost, undefined, 0, 0, { originX: 0, originY: 0 }); this.frostRT.render();
-    this.snowRT = this.add.renderTexture(px, py, PW, PH).setOrigin(0).setDepth(D.snow);
-    this.snowRT.stamp(KEYS.snow, undefined, 0, 0, { originX: 0, originY: 0 }); this.snowRT.render();
-    this.brushImg = this.add.image(0, 0, KEYS.brush).setVisible(false);
-    this.hammer = this.add.image(0, 0, KEYS.hammer).setOrigin(0.5, 0.92).setDepth(D.hammer).setVisible(false);
-
-    this.flakes = this.add.particles(0, 0, KEYS.flake, {
-      speedX: { min: -140, max: 140 }, speedY: { min: -220, max: -60 }, gravityY: 620, lifespan: 750, scale: { start: 0.55, end: 0.1 },
-      alpha: { start: 1, end: 0 }, tint: [0xffffff, 0xe4eeff, 0xbfd2f4], emitting: false,
-    }).setDepth(D.fx);
-    this.chips = this.add.particles(0, 0, KEYS.flake, {
-      speedX: { min: -200, max: 200 }, speedY: { min: -320, max: -90 }, gravityY: 800, lifespan: 700, scale: { start: 0.65, end: 0.1 },
-      tint: [0xdff6ff, 0x9fe0ee, 0xffffff], emitting: false,
-    }).setDepth(D.fx);
-    void LOOK_TEX;
-
+    this.buildWorld();
+    this.buildLens();
+    this.dig = new Dig(this, {
+      juice: this.juice, sfx: (n, o) => this.sfx(n, o), tt: (k) => this.tt(k), hint: (s) => this.setHint(s), top: this.rows.top, bottom: this.rows.bottom, fast: this.fast,
+    });
     addSnowStreaks(this);
     applyCinematicLook(this);
     this.buildHud();
-    this.setHint(this.tt('brush'));
+    this.scroll(1);
+    this.openMap();
 
     this.input.on('pointerdown', (p: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) => {
-      if (over && over.length) return;
-      this.hasLast = false; this.curl = 0;
-      if (this.st === 'brush' || this.st === 'polish') this.stroke(p.x, p.y);
-      this.tap(p.x, p.y);
+      if (over?.length || this.time.now < this.lockT) return;
+      if (this.mode === 'map') { this.closeMap(); return; }
+      this.press = true; this.follow = false; this.pAt = this.time.now; this.pFrames = 0; this.p0 = { x: p.x, y: p.y }; this.pt = { x: p.x, y: p.y };
+      if (this.mode === 'dig') this.dig.down(p.x, p.y);
     });
-    this.input.on('pointermove', (p: Phaser.Input.Pointer) => { if (p.isDown && (this.st === 'brush' || this.st === 'polish')) this.stroke(p.x, p.y); });
-    this.input.on('pointerup', () => { this.hasLast = false; });
+    this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
+      if (!this.press) return;
+      if (!p.isDown) { this.release(false); return; }
+      this.pt.x = p.x; this.pt.y = p.y;
+      if (this.mode === 'dig') this.dig.move(p.x, p.y);
+      else if (Math.hypot(p.x - this.p0.x, p.y - this.p0.y) > 20) this.follow = true;
+    });
+    this.input.on('pointerup', () => this.release(true));
+    // test hook: computed only when read
+    const win = window as unknown as Record<string, unknown>;
+    Object.defineProperty(win, '__icetreasure', { configurable: true, get: () => this.expose() });
+    this.events.once('shutdown', () => { delete win.__icetreasure; });
   }
 
-  // ── setup ────────────────────────────────────────────────────────────────────────────────────
-  private pickItems(): Item[] {
-    const out: Item[] = [...this.seq];
-    const n = Math.min(store.chore('icetreasure').timesDone, 10);
-    while (out.length < TOTAL) {
-      const w = ITEMS.filter((i) => !out.includes(i)).map((i) => {
-        const e = WEIGHT[i]; return [i, e.rare > 0 ? e.w * (1 + n * 0.12) + e.rare * n : e.w * Math.max(0.35, 1 - n * 0.06)] as [Item, number];
-      });
-      let r = Math.random() * w.reduce((s, x) => s + x[1], 0), pick = w[0][0];
-      for (const [it, wt] of w) { if ((r -= wt) <= 0) { pick = it; break; } }
-      out.push(pick);
+  // ── building ─────────────────────────────────────────────────────────────────────────────────
+  private put<T extends Phaser.GameObjects.GameObject & { setDepth(d: number): unknown }>(o: T, depth: number): T { o.setDepth(depth); this.world.add(o); return o; }
+  private buildWorld(): void {
+    const m = this.map;
+    this.world = this.add.container(0, 0).setDepth(10);
+    this.put(this.add.image(0, 0, KEYS.pond).setOrigin(0), 0);
+    for (const c of m.clear) this.put(this.add.image(c.x, c.y, KEYS.clear), 2);
+    this.thin = m.thin.map((t) => {
+      this.put(this.add.image(t.x, t.y, KEYS.thin).setDisplaySize(t.r * 2.8, t.r * 2), 3);
+      return { ...t, stress: 0, stage: 0, img: this.put(this.add.image(t.x, t.y, KEYS.cracks).setAlpha(0), 4) };
+    });
+    for (const k of m.marks) {
+      this.put(this.add.image(k.x, k.y + 10, lmKey(k.id)).setOrigin(0.5, 1), 100 + k.y);
+      if (k.id === 'lantern') addLampGlow(this, k.x, k.y - 195, 0xffa646, 330, { alpha: 0.8 }).forEach((g) => this.put(g, 5000));
     }
-    return out;
+    const f = this.put(this.add.image(m.fisher.x, m.fisher.y + 20, KEYS.fisher).setOrigin(0.45, 0.94), 100 + m.fisher.y);
+    this.tweens.add({ targets: f, scaleY: 1.02, duration: 1500, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    this.spots = m.spots.map((s) => ({
+      ...s, seen: false, dug: false, hinted: false, clear: this.inClear(s.x, s.y), glint: this.put(this.add.image(s.x, s.y, 'spark').setAlpha(0).setTint(0xfff0c0), 6),
+    }));
+    this.rings = [0, 1, 2, 3].map(() => this.put(this.add.image(0, 0, KEYS.ring).setAlpha(0), 8));
+    this.trail = this.put(this.add.particles(0, 0, 'dot', { speed: { min: 10, max: 50 }, scale: { start: 0.45, end: 0.1 }, alpha: { start: 0.7, end: 0 }, lifespan: 520, emitting: false }), 9);
+    this.kid = createKid(this, this.kx, this.ky, { scale: 0.42 });
+    this.put(this.kid, 100 + this.ky);
+    this.hammer = this.put(this.add.image(0, 0, KEYS.hammer).setOrigin(0.12, 0.3).setScale(0.5).setVisible(false), 6000);
   }
-  private addSlot(item: Item, i: number): void {
-    const [bx, by] = SPOTS[i], r = (a: number) => Phaser.Math.Between(-a, a);
-    const lx = bx + r(24), ly = by + r(24), rot = Phaser.Math.FloatBetween(-0.35, 0.35);
-    const x = this.px + lx, y = this.py + ly;
-    const blur = this.add.image(x, y, blurKey(item)).setDepth(D.blur).setRotation(rot).setAlpha(0.95);
-    const sharp = this.add.image(x, y, itemKey(item)).setDepth(D.sharp).setRotation(rot).setAlpha(0);
-    const rng = new Phaser.Math.RandomDataGenerator([item + i]);
-    const rays: number[] = [];
-    for (let k = 0; k < 12; k++) rays.push(rng.realInRange(0, Math.PI * 2), rng.realInRange(0.55, 1));
-    this.slots.push({ item, lx, ly, blur, sharp, avg: 0, ready: false, hits: 0, done: false, rays, busy: false });
+  private inClear(x: number, y: number): boolean { return this.map.clear.some((c) => ((x - c.x) / 100) ** 2 + ((y - c.y) / 68) ** 2 < 1); }
+  private buildLens(): void {
+    this.lens = this.add.container(0, 0).setDepth(60).setVisible(false);
+    this.lens.add(this.add.image(0, 0, KEYS.lens).setOrigin(155 / 340, 155 / 400));
+    const mk = (x: number, y: number, key: string, spot?: LiveSpot) => { const img = this.add.image(0, 0, key).setVisible(false); this.lens.add(img); this.peeks.push({ x, y, img, spot }); };
+    for (const c of this.map.clear) if (c.kind >= 0) mk(c.x, c.y, lifeKey(c.kind));
+    for (const s of this.spots) if (s.clear) mk(s.x, s.y, itemKey(s.item), s);
+    this.lensFrost = this.add.image(0, 0, KEYS.lensFrost); this.lens.add(this.lensFrost);
   }
   private buildHud(): void {
-    this.count = pill(this, this.rows.right - 70, this.rows.top + 38, `0/${TOTAL}`, undefined, { icon: '🧊', width: 140 });
-    const g = this.add.graphics().setDepth(2000), cx = W / 2;
-    g.fillStyle(FOCAL.ink, 0.45); g.fillRoundedRect(cx - 290, this.trayY - 54, 580, 108, 40);
-    for (let i = 0; i < TOTAL; i++) { g.fillStyle(0x0a1424, 0.5); g.fillCircle(this.slotX(i), this.trayY, 40); g.lineStyle(3, 0x9fc8e8, 0.5); g.strokeCircle(this.slotX(i), this.trayY, 40); }
-    this.trayImgs = new Array(TOTAL).fill(undefined);
+    this.count = pill(this, this.rows.right - 70, this.rows.top + 38, `0/${this.spots.length}`, undefined, { icon: '💎', width: 140 });
+    const y = this.rows.bottom - 72;
+    const defs: [string, string, () => void][] = [['map', '🗺️', () => this.openMap()], ['lens', '🔍', () => this.toggleLens()], ['knock', '👊', () => this.knock(this.kx, this.ky + 6)], ['shelf', '🏆', () => this.openShelf(false)]];
+    defs.forEach(([id, icon, fn], i) => {
+      const x = W / 2 + (i - 1.5) * 158;
+      const p = pill(this, x, y, icon, () => { if (this.mode === 'walk') fn(); }, { width: 112, height: 100, fontSize: 46 });
+      this.toolPos[id] = { x, y };
+      this.tools.push(p, label(this, x, y + 68, this.tt('b.' + id), 24).setDepth(2000).setShadow(0, 2, 'rgba(16,20,36,0.7)', 5));
+    });
+    this.toolPos.dig = { x: W / 2, y: y - 116 };
+    this.digBtn = pill(this, W / 2, y - 116, this.tt('dig'), () => this.startDig(), { icon: '⛏️', width: 290, height: 92, fontSize: 36, fill: FOCAL.pine, alpha: 0.95 });
+    this.digBtn.setVisible(false);
   }
-  private slotX(i: number): number { return W / 2 + (i - 1.5) * 134; }
+  private hud(v: boolean): void { this.tools.forEach((t) => t.setVisible(v)); if (!v) this.digBtn.setVisible(false); this.count.setVisible(v || this.mode === 'dig'); }
 
-  // ── input ────────────────────────────────────────────────────────────────────────────────────
-  private inPatch(x: number, y: number): boolean { return x > this.px - 10 && x < this.px + PW + 10 && y > this.py - 10 && y < this.py + PH + 10; }
+  // ── map overlay ──────────────────────────────────────────────────────────────────────────────
+  private openMap(): void {
+    this.setLens(false);
+    this.mode = 'map'; this.hud(false); this.stop(); this.setHint(''); this.lockT = this.time.now + 400;
+    const top = this.rows.top + 86, k = Math.min(1, (this.rows.bottom + 30 - top) / PAPER_H);
+    const box = this.overlay = this.add.container(W / 2, top + (PAPER_H * k) / 2).setDepth(900).setScale(k * 0.9).setAlpha(0);
+    const shade = this.add.rectangle(0, 0, W * 2, H * 3, 0x16244e, 0.5); box.add([shade, this.add.image(0, 0, KEYS.paper)]);
+    const ink = '#4a2a14', text = (x: number, y: number, s: string, size: number, wrap = 540) => {
+      const t = this.add.text(x, y, s, { fontFamily: FONT_UI, fontSize: `${size}px`, fontStyle: 'bold', color: ink, wordWrap: { width: wrap }, lineSpacing: -4 }); box.add(t); return t;
+    };
+    const X = (x: number) => (x - CX) * MS, Y = (y: number) => 330 - PAPER_H / 2 + (y - CY) * MS;
+    box.add(title(this, 0, -PAPER_H / 2 + 50, this.tt('mapTitle'), 52).setColor(ink).setShadow(0, 0, 'rgba(0,0,0,0)', 0));
+    const g = this.add.graphics(); box.add(g);
+    for (const t of this.map.thin) { // hatched = thin ice
+      g.fillStyle(0x24508c, 0.35); g.fillEllipse(X(t.x), Y(t.y), t.r * 2.4 * MS, t.r * 1.7 * MS);
+      g.lineStyle(2, 0x1d3f78, 0.8); for (let i = -1; i <= 1; i++) g.lineBetween(X(t.x) + i * 11 - 6, Y(t.y) + 9, X(t.x) + i * 11 + 6, Y(t.y) - 9);
+    }
+    // ruler: four steps
+    const rx = 206, ry = Y(1690) + 6; g.lineStyle(3, 0x4a2a14, 0.9); g.lineBetween(rx, ry, rx + 4 * STEP * MS, ry);
+    for (let i = 0; i <= 4; i++) g.lineBetween(rx + i * STEP * MS, ry - 7, rx + i * STEP * MS, ry + 7);
+    text(rx + 2 * STEP * MS, ry - 26, this.tt('st.4'), 21).setOrigin(0.5);
+    const pic = (key: string, x: number, y: number, h: number) => { const im = this.add.image(X(x), Y(y) + 6, key).setOrigin(0.5, 1); im.setScale(h / im.height); box.add(im); };
+    pic(KEYS.fisher, this.map.fisher.x, this.map.fisher.y, 54);
+    for (const m of this.map.marks) pic(lmKey(m.id), m.x, m.y, m.id === 'bench' || m.id === 'boat' ? 42 : 68);
+    let cy = 552 - PAPER_H / 2;
+    this.spots.forEach((s, i) => {
+      if (s.dug || s.seen) { g.lineStyle(6, s.dug ? 0x3f7a4c : 0xc22f2a, 0.95); const a = X(s.x), b = Y(s.y); g.lineBetween(a - 11, b - 11, a + 11, b + 11); g.lineBetween(a + 11, b - 11, a - 11, b + 11); }
+      else if (s.hinted) { g.lineStyle(5, 0xc22f2a, 0.9); g.strokeCircle(X(s.x), Y(s.y), 30); }
+      const t = text(-262, cy, `${s.dug ? '✓' : s.item === 'musicbox' ? '♪' : i + 1 + '.'} ${this.clue(s)}`, 28, 530);
+      if (s.dug) t.setAlpha(0.45);
+      cy += t.height + 10;
+    });
+    g.fillStyle(0xc22f2a, 1); g.fillCircle(X(this.kx), Y(this.ky), 9); g.lineStyle(3, 0xfff4dc, 1); g.strokeCircle(X(this.kx), Y(this.ky), 9);
+    text(0, PAPER_H / 2 - 40, this.tt('mapTap'), 22).setOrigin(0.5).setAlpha(0.65);
+    this.sfx('paper');
+    this.tweens.add({ targets: box, alpha: 1, scale: k, duration: 300, ease: 'Back.easeOut' });
+  }
+  private closeMap(): void {
+    this.sfx('paper', { pitch: 1.2 });
+    this.dropOverlay();
+    this.toWalk();
+  }
+  private dropOverlay(): void {
+    const b = this.overlay; this.overlay = undefined; if (!b) return;
+    this.tweens.killTweensOf(b); this.tweens.add({ targets: b, alpha: 0, duration: 180, onComplete: () => b.destroy() });
+  }
+  private clue(s: Spot): string { return this.tt('cl.' + s.lm, { st: this.tt('st.' + s.n), dir: this.tt('dir.' + s.dir) }); }
+  private toWalk(): void {
+    this.mode = 'walk'; this.press = false; this.hud(true); this.lockT = this.time.now + 150;
+    const next = this.spots.find((s) => s.seen && !s.dug);
+    this.setHint(next ? this.tt('hollowHint') : this.tt('move'));
+  }
 
-  private stroke(x: number, y: number): void {
-    if (!this.inPatch(x, y)) { this.hasLast = false; return; }
-    const polish = this.st === 'polish';
-    let w = 1;
-    if (this.hasLast) {
-      const dx = x - this.lastX, dy = y - this.lastY, d = Math.hypot(dx, dy);
-      if (d < 3) return;
-      const ang = Math.atan2(dy, dx);
-      let da = ang - this.lastAng; if (da > Math.PI) da -= Math.PI * 2; else if (da < -Math.PI) da += Math.PI * 2;
-      this.curl = this.curl * 0.8 + Math.abs(da);
-      this.lastAng = ang;
-      if (polish && !this.fast) w = Phaser.Math.Clamp(0.22 + this.curl * 0.9, 0.22, 1);
-      const step = this.R * 0.45, n = Math.max(1, Math.ceil(d / step));
-      for (let i = 1; i <= n; i++) this.stamp(this.lastX + (dx * i) / n, this.lastY + (dy * i) / n, w);
-    } else this.stamp(x, y, w);
-    this.lastX = x; this.lastY = y; this.hasLast = true;
-    if (this.time.now - this.sndT > (polish ? 170 : 120)) {
-      this.sndT = this.time.now;
-      if (polish) { this.sfx('sparkle', { pitch: 0.9 + this.frostPct * 0.8, volume: 0.25 }); this.juice.sparkle(x, y, 0xdff6ff, 2); }
-      else this.sfx('snowstep', { pitch: 1.1 + Math.random() * 0.3, volume: 0.45 });
+  // ── walking ──────────────────────────────────────────────────────────────────────────────────
+  private wx(sx: number): number { return sx - this.world.x; }
+  private wy(sy: number): number { return sy - this.world.y; }
+  private stop(): void { this.vx = this.vy = 0; this.target = null; this.press = this.follow = false; this.kid.setAngle(0); }
+  private release(tap: boolean): void {
+    if (!this.press) return;
+    this.press = false;
+    if (this.mode === 'dig') { this.dig.up(); return; }
+    if (this.follow) { this.follow = false; this.target = null; return; }
+    if (tap && this.mode === 'walk' && !this.lensOn) this.tapWorld(this.wx(this.pt.x), this.wy(this.pt.y));
+  }
+  private tapWorld(x: number, y: number): void {
+    const f = this.map.fisher, near = (a: number, b: number) => Math.hypot(this.kx - a, this.ky - b);
+    if (Math.abs(x - f.x) < 85 && y < f.y + 40 && y > f.y - 200) {
+      if (near(f.x, f.y) < 260) this.talk(); else this.target = { x: f.x + (this.kx < f.x ? -120 : 120), y: f.y + 40 };
+      return;
+    }
+    const s = this.spots.find((q) => q.seen && !q.dug && Math.hypot(q.x - x, q.y - 30 - y) < 80);
+    if (s) { if (near(s.x, s.y) < REACH) this.startDig(s); else this.target = { x: s.x, y: s.y + 50 }; return; }
+    if (near(x, y - 40) < REACH || near(x, y) < REACH) this.knock(x, y); // the kid's body counts as "near" too
+    else this.target = { x, y };
+  }
+  private walk(dt: number): void {
+    let t = this.target;
+    if (this.press && !this.lensOn && (this.follow || (this.pFrames > 3 && this.time.now - this.pAt > 230))) { this.follow = true; t = { x: this.wx(this.pt.x), y: this.wy(this.pt.y) }; }
+    let gx = 0, gy = 0;
+    if (t && !this.lensOn) {
+      const dx = t.x - this.kx, dy = t.y - this.ky, d = Math.hypot(dx, dy);
+      if (d < 14) this.target = null; else { const v = Math.min(SPEED, d * 3.2); gx = (dx / d) * v; gy = (dy / d) * v; }
+    }
+    const k = 1 - Math.exp(-(t ? 5 : 2.6) * dt); // lets go → a short glide
+    this.vx += (gx - this.vx) * k; this.vy += (gy - this.vy) * k;
+    const sp = Math.hypot(this.vx, this.vy);
+    if (sp < 4) { this.kid.setAngle(this.kid.angle * 0.85); return; }
+    let nx = this.kx + this.vx * dt, ny = this.ky + this.vy * dt;
+    if (!inIce(nx, ny, 34)) { // slide along the bank
+      if (inIce(nx, this.ky, 34)) { ny = this.ky; this.vy = 0; } else if (inIce(this.kx, ny, 34)) { nx = this.kx; this.vx = 0; } else { nx = this.kx; ny = this.ky; this.vx = this.vy = 0; this.target = null; }
+    }
+    const f = this.map.fisher, fd = Math.hypot(nx - f.x, ny - f.y);
+    if (fd < 88 && fd > 0) { nx = f.x + ((nx - f.x) / fd) * 88; ny = f.y + ((ny - f.y) / fd) * 88; }
+    this.kx = nx; this.ky = ny;
+    if (Math.abs(this.vx) > 40) this.kid.lookAt(nx + this.vx);
+    this.kid.setPosition(nx, ny - Math.abs(Math.sin(this.time.now / 170)) * Math.min(5, sp / 50));
+    this.kid.setAngle(Phaser.Math.Linear(this.kid.angle, this.vx * 0.026 + Math.sin(this.time.now / 170) * 2, 0.2));
+    this.sortKid();
+    if (this.time.now > this.trailT && sp > 90) { this.trailT = this.time.now + 110; this.trail.emitParticleAt(nx - this.vx * 0.05, ny, 1); if (Math.random() < 0.3) this.sfx('scrape', { pitch: 1.5, volume: 0.1 }); }
+    if (!this.toldFisher && fd < 280) { this.toldFisher = true; this.setHint(this.tt('fisher0')); }
+  }
+  private sortKid(): void { this.kid.setDepth(100 + this.ky); this.world.sort('depth'); }
+  private scroll(k: number): void {
+    const x = Phaser.Math.Clamp(W / 2 - this.kx, W - WW, 0), y = Phaser.Math.Clamp(H * 0.52 - this.ky + 40, H - WH, 0);
+    this.world.x += (x - this.world.x) * k; this.world.y += (y - this.world.y) * k;
+  }
+
+  // ── thin ice ─────────────────────────────────────────────────────────────────────────────────
+  private stepThin(dt: number): void {
+    const limit = (1.25 - 0.04 * Math.min(this.done0, 10)) * (this.fast ? 3 : 1);
+    for (const t of this.thin) {
+      const on = this.mode === 'walk' && ((this.kx - t.x) / (t.r * 1.2)) ** 2 + ((this.ky - t.y) / (t.r * 0.85)) ** 2 < 1;
+      if (!on && t.stress === 0) continue;
+      t.stress = Phaser.Math.Clamp(t.stress + (on ? dt / limit : -dt / 7), 0, 1);
+      t.img.setAlpha(Math.min(1, t.stress * 1.6)).setScale((t.r / 100) * (0.5 + t.stress * 0.55));
+      const st = Math.ceil(t.stress * 4);
+      if (on && st > t.stage) {
+        if (t.stage === 0) this.setHint(this.tt('thin'));
+        this.sfx('crackle', { pitch: 0.7 + st * 0.12 }); this.sfx('lid', { pitch: 0.5 + st * 0.08, volume: 0.35 }); // creak
+        this.trail.emitParticleAt(this.kx, this.ky, 3);
+      }
+      t.stage = st;
+      if (on && t.stress >= 1) { t.stress = 0.9; this.slip(); return; }
     }
   }
-
-  private stamp(wx: number, wy: number, w: number): void {
-    const lx = wx - this.px, ly = wy - this.py, polish = this.st === 'polish', R = this.R;
-    this.brushImg.setDisplaySize(R * 2.3, R * 2.3).setAlpha(polish ? 0.34 * w : 1);
-    (polish ? this.frostRT : this.snowRT).erase(this.brushImg, lx, ly);
-    this.dirty = true;
-    if (!polish) this.flakes.emitParticleAt(wx, wy, 2);
-    const x0 = Math.max(0, Math.floor((lx - R) / CS)), x1 = Math.min(GX - 1, Math.floor((lx + R) / CS));
-    const y0 = Math.max(0, Math.floor((ly - R) / CS)), y1 = Math.min(GY - 1, Math.floor((ly + R) / CS));
-    for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
-      const d = Math.hypot(cx * CS + CS / 2 - lx, cy * CS + CS / 2 - ly);
-      if (d > R * 0.9) continue;
-      const i = cy * GX + cx;
-      if (polish) this.frostCells[i] = Math.min(1, this.frostCells[i] + 0.3 * w * (this.fast ? 2.4 : 1) * (1 - d / (R * 1.4)));
-      else this.snowCells[i] = 1;
-    }
-  }
-
-  private tap(wx: number, wy: number): void {
-    if (this.st === 'brush' || this.busy) return;
-    let hit: Slot | undefined;
-    for (const s of this.slots) if (!s.done && Math.hypot(this.px + s.lx - wx, this.py + s.ly - wy) < 62) hit = s;
-    if (this.st === 'polish') { if (hit && !hit.ready) this.blurryNudge(hit); return; }
-    if (this.st !== 'chip' || !this.inPatch(wx, wy)) return;
-    if (!hit) { this.misses++; this.sfx('tap', { pitch: 0.7, volume: 0.4 }); this.juice.puff(wx, wy, 0xdff6ff, 3); return; }
-    this.chop(hit);
-  }
-  private blurryNudge(s: Slot): void {
-    this.juice.wobble(s.blur, 8); this.sfx('tap', { pitch: 1.2, volume: 0.35 });
-  }
-
-  // ── chip with the hammer ─────────────────────────────────────────────────────────────────────
-  private chop(s: Slot): void {
-    if (s.busy || !s.ready) return;
-    s.busy = true; this.busy++;
-    const x = this.px + s.lx, y = this.py + s.ly;
-    this.hammer.setPosition(x + 36, y + 150).setAngle(48).setVisible(true).setAlpha(1);
+  private slip(): void {
+    this.slips++; this.stop(); this.mode = 'cut'; this.setLens(false); this.hud(false);
+    this.sfx('crunch', { pitch: 0.8 }); this.sfx('whoosh', { pitch: 0.8 }); this.time.delayedCall(260, () => this.sfx('giggle', { volume: 0.7 }));
+    this.setHint(this.tt('slip'));
+    this.juice.puff(this.kx + this.world.x, this.ky + this.world.y, 0xe8f6ff, 12);
+    const o = { x: this.kx, y: this.ky, a: 0 };
     this.tweens.add({
-      targets: this.hammer, angle: -4, duration: 140, ease: 'Cubic.easeIn',
-      onComplete: () => {
-        s.hits++;
-        this.sfx(s.hits >= this.needHits ? 'crunch' : 'clink', { pitch: 0.9 + s.hits * 0.15 });
-        this.chips.explode(8 + s.hits * 3, x, y);
-        this.cameras.main.shake(90, 0.0025);
-        this.juice.squash(s.sharp, 0.12);
-        this.drawCracks(s);
-        this.tweens.add({
-          targets: this.hammer, angle: 30, alpha: 0, duration: 220, delay: 60,
-          onComplete: () => { this.hammer.setVisible(false); s.busy = false; this.busy--; if (s.hits >= this.needHits) this.free(s); },
-        });
-      },
+      targets: o, x: START.x, y: START.y, a: 720, duration: 1300, ease: 'Cubic.easeInOut',
+      onUpdate: () => { this.kx = o.x; this.ky = o.y; this.kid.setPosition(o.x, o.y).setAngle(o.a); this.sortKid(); },
+      onComplete: () => { this.kid.setAngle(0); this.sfx('thud', { volume: 0.5 }); this.juice.puff(this.kx + this.world.x, this.ky + this.world.y, 0xffffff, 10); this.toWalk(); },
     });
   }
-  private drawCracks(s: Slot): void {
-    const g = this.crackG; g.clear();
-    for (const o of this.slots) {
-      if (o.hits <= 0 || o.done) continue;
-      const x = this.px + o.lx, y = this.py + o.ly, n = Math.min(12, Math.round((o.hits / this.needHits) * 12));
-      for (let k = 0; k < n; k++) {
-        const a = o.rays[k * 2], L = 36 + o.rays[k * 2 + 1] * 40 * (1 + o.hits * 0.35);
-        const mx = x + Math.cos(a) * L * 0.5 + Math.sin(a) * 6, my = y + Math.sin(a) * L * 0.5 - Math.cos(a) * 6;
-        const ex = x + Math.cos(a) * L, ey = y + Math.sin(a) * L;
-        g.lineStyle(5, 0x0a2a50, 0.4); g.lineBetween(x + 1.5, y + 2, mx + 1.5, my + 2); g.lineBetween(mx + 1.5, my + 2, ex + 1.5, ey + 2);
-        g.lineStyle(2.6, 0xf2fcff, 0.95); g.lineBetween(x, y, mx, my); g.lineBetween(mx, my, ex, ey);
-      }
+
+  // ── knock: dull / warmer / colder / hollow ───────────────────────────────────────────────────
+  private knock(x: number, y: number): void {
+    if (this.time.now < this.knockT || !inIce(x, y)) return;
+    this.knockT = this.time.now + 260;
+    this.vx *= 0.2; this.vy *= 0.2; this.target = null; this.kid.lookAt(x);
+    this.tweens.killTweensOf(this.hammer);
+    this.hammer.setPosition(x + 4, y - 6).setAngle(40).setAlpha(1).setVisible(true);
+    this.tweens.add({ targets: this.hammer, angle: -4, duration: 90, yoyo: true, ease: 'Cubic.easeIn', onComplete: () => this.hammer.setVisible(false) });
+    const left = this.spots.filter((s) => !s.dug && !s.seen);
+    let s: LiveSpot | null = null, d = 1e9;
+    for (const q of left) { const e = Math.hypot(q.x - x, q.y - y); if (e < d) { d = e; s = q; } }
+    const sx = x + this.world.x, sy = y + this.world.y;
+    if (s && d < HOLLOW) {
+      this.ripple(x, y, FOCAL.gold, 1.5); this.time.delayedCall(140, () => this.ripple(x, y, 0xfff0c0, 1));
+      this.sfx('bell', { pitch: 1.1 }); this.sfx('ding', { pitch: 0.75 });
+      this.juice.floatText(sx, sy - 40, this.tt('hollow'), FOCAL.gold);
+      this.reveal(s);
+      return;
     }
-    void s;
+    const k = Phaser.Math.Clamp(1 - (d - HOLLOW) / 520, 0, 1), tint = lerpColor(0x7fb8ff, 0xff8a3c, k);
+    this.ripple(x, y, tint, 0.5 + k * 0.7);
+    this.sfx('thud', { pitch: 0.8 + k * 0.7, volume: 0.8 });
+    let key = 'dull';
+    if (s && d < 520) {
+      this.sfx('ding', { pitch: 0.4 + k * 0.4, volume: 0.15 + k * 0.5 });
+      if (d < 150) key = 'hot'; else if (this.lastSpot === s && Math.abs(d - this.lastD) > 12) key = d < this.lastD ? 'warmer' : 'colder'; else if (k > 0.55) key = 'warmer';
+    }
+    this.lastSpot = s; this.lastD = d;
+    this.juice.floatText(sx, sy - 40, this.tt(key), tint);
   }
-  private free(s: Slot): void {
-    s.done = true;
-    this.drawCracks(s);
-    const x = this.px + s.lx, y = this.py + s.ly, idx = this.found.length, tx = this.slotX(idx), ty = this.trayY;
-    this.sfx('pop', { pitch: 1.1 }); this.sfx('whoosh', { pitch: 1.3, volume: 0.6 });
-    this.chips.explode(22, x, y); this.juice.puff(x, y, 0xffffff, 10); this.juice.sparkle(x, y, 0xdff6ff, 8);
-    // a dark chipped pit stays behind
-    this.holeG.fillStyle(0x0b2b4e, 0.85); this.holeG.fillEllipse(x, y + 4, 92, 74);
-    this.holeG.fillStyle(0x6fc6e0, 0.5); this.holeG.fillEllipse(x - 8, y - 12, 54, 14);
-    s.blur.setVisible(false);
-    const f = s.sharp.setAlpha(1).setDepth(D.fly);
-    const o = { t: 0 }, sx = f.x, sy = f.y, s0 = f.scale, a0 = f.angle;
-    this.tweens.add({
-      targets: o, t: 1, duration: 750, ease: 'Sine.easeInOut',
-      onUpdate: () => { f.x = sx + (tx - sx) * o.t; f.y = sy + (ty - sy) * o.t - Math.sin(Math.PI * o.t) * 150; f.setScale(s0 + (0.55 - s0) * o.t); f.setAngle(a0 + 360 * o.t); },
-      onComplete: () => {
-        f.setAngle(0); this.trayImgs[idx] = f;
-        this.sfx('thud', { volume: 0.6 }); this.juice.pop(f, 0.25); this.juice.sparkle(tx, ty, FOCAL.gold, 8);
-        this.found.push(s.item);
-        this.isNew = !(this.book.found[s.item] ?? 0);
-        this.book.found[s.item] = (this.book.found[s.item] ?? 0) + 1;
-        this.book.last = [...this.found];
-        store.setChoreState('icetreasure', this.book);
-        this.count.setLabel(`${this.found.length}/${TOTAL}`);
-        this.toast(s.item, this.isNew);
-        if (s.item === 'amber') { this.sfx('sparkle'); this.juice.sparkle(tx, ty, FOCAL.gold, 24); }
-        f.setDepth(2001);
-        if (this.found.length >= TOTAL) {
-          this.st = 'end'; this.setHint('');
-          this.time.delayedCall(2200, () => this.complete({ quality: Math.max(0.3, 1 - 0.1 * this.misses) }, this.book));
-        }
-      },
+  private ripple(x: number, y: number, tint: number, size: number): void {
+    const r = this.rings[this.ringI++ % this.rings.length];
+    this.tweens.killTweensOf(r);
+    r.setPosition(x, y).setTint(tint).setAlpha(0.95).setScale(0.12, 0.08);
+    this.tweens.add({ targets: r, scaleX: size, scaleY: size * 0.62, alpha: 0, duration: 650, ease: 'Cubic.easeOut' });
+  }
+  private reveal(s: LiveSpot): void {
+    if (s.seen) return;
+    s.seen = true; s.glint.setAlpha(0);
+    s.flag = this.put(this.add.image(s.x, s.y, KEYS.flag).setOrigin(0.3, 0.95).setScale(0.1), 100 + s.y);
+    this.world.sort('depth');
+    this.tweens.add({ targets: s.flag, scale: 1, duration: 420, ease: 'Back.easeOut' });
+    this.juice.sparkle(s.x + this.world.x, s.y + this.world.y, FOCAL.gold, 12);
+    this.setHint(this.tt('hollowHint'));
+  }
+
+  // ── magnifier ────────────────────────────────────────────────────────────────────────────────
+  private toggleLens(): void { this.setLens(!this.lensOn); if (!this.lensOn) this.setHint(this.tt('move')); }
+  private setLens(v: boolean): void {
+    if (v === this.lensOn) return;
+    this.lensOn = v; this.lens.setVisible(v); this.lensT = 0;
+    if (!v) return;
+    this.stop(); this.lw = { x: this.kx, y: this.ky - 40 }; this.setHint(this.tt('lensOn')); this.sfx('whoosh', { pitch: 1.4, volume: 0.5 });
+  }
+  private stepLens(dt: number): void {
+    if (this.press) { // the glass floats above the finger, within reach of the kid
+      let x = this.wx(this.pt.x), y = this.wy(this.pt.y) - 120;
+      const dx = x - this.kx, dy = y - this.ky, d = Math.hypot(dx, dy); if (d > LENS_REACH) { x = this.kx + (dx / d) * LENS_REACH; y = this.ky + (dy / d) * LENS_REACH; }
+      const k = 1 - Math.exp(-14 * dt); this.lw.x += (x - this.lw.x) * k; this.lw.y += (y - this.lw.y) * k;
+    }
+    const { x, y } = this.lw;
+    this.lens.setPosition(x + this.world.x, y + this.world.y);
+    const clear = this.inClear(x, y);
+    this.lensFrost.setAlpha(Phaser.Math.Linear(this.lensFrost.alpha, clear ? 0 : 0.95, 0.18));
+    let on: LiveSpot | undefined;
+    for (const p of this.peeks) {
+      const dx = (p.x - x) * 1.5, dy = (p.y - y) * 1.5, d = Math.hypot(dx, dy), vis = d < 100 && !p.spot?.dug;
+      p.img.setVisible(vis);
+      if (!vis) continue;
+      p.img.setPosition(dx, dy + Math.sin(this.time.now / 500) * 3).setAlpha(Phaser.Math.Clamp((100 - d) / 45, 0, 1)).setScale(0.95);
+      if (p.spot && !p.spot.seen && d < 75 && clear) on = p.spot;
+    }
+    this.lensT = on ? this.lensT + dt : 0;
+    if (on && this.lensT > 0.45) { this.sfx('magic'); this.juice.floatText(this.lens.x, this.lens.y - 130, this.tt('seen')); this.reveal(on); }
+  }
+
+  // ── fisherman ────────────────────────────────────────────────────────────────────────────────
+  private talk(): void {
+    this.toldFisher = true; this.stop(); this.kid.lookAt(this.map.fisher.x);
+    const s = this.spots.find((q) => !q.seen && !q.dug);
+    if (this.hintUsed || !s) { this.say(this.tt('fisher2')); return; }
+    this.hintUsed = true; s.hinted = true;
+    this.say(this.tt('fisher1', { where: this.tt('at.' + s.lm) }));
+    this.kid.wave();
+    const glow = this.put(this.add.image(s.x, s.y, 'glow').setTint(0xffc76b).setBlendMode(Phaser.BlendModes.ADD).setScale(2.6).setAlpha(0.2), 5);
+    this.world.sort('depth');
+    this.tweens.add({ targets: glow, alpha: 0.45, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+  }
+  private say(text: string): void {
+    this.bubble?.destroy(); this.sfx('pop', { pitch: 0.8 });
+    const t = this.add.text(0, 0, text, { fontFamily: FONT_UI, fontSize: '28px', fontStyle: 'bold', color: hex(FOCAL.ink), align: 'center', wordWrap: { width: 360 } }).setOrigin(0.5);
+    const g = this.add.graphics(), w = t.width + 48, h = t.height + 34;
+    g.fillStyle(0xfff8ec, 0.96); g.fillRoundedRect(-w / 2, -h / 2, w, h, 26); g.fillTriangle(-14, h / 2 - 2, 14, h / 2 - 2, 0, h / 2 + 22);
+    const c = this.bubble = this.add.container(this.map.fisher.x, this.map.fisher.y - 215 - h / 2, [g, t]).setScale(0.2);
+    this.put(c, 7000);
+    this.tweens.add({ targets: c, scale: 1, duration: 300, ease: 'Back.easeOut' });
+    this.tweens.add({ targets: c, alpha: 0, delay: 5200, duration: 400, onComplete: () => { c.destroy(); if (this.bubble === c) this.bubble = undefined; } });
+  }
+
+  // ── digging ──────────────────────────────────────────────────────────────────────────────────
+  private nearSpot(): LiveSpot | undefined { return this.spots.find((s) => s.seen && !s.dug && Math.hypot(s.x - this.kx, s.y - this.ky) < REACH + 30); }
+  private startDig(s = this.nearSpot()): void {
+    if (!s || this.mode !== 'walk') return;
+    this.setLens(false); this.stop(); this.mode = 'dig'; this.hud(false);
+    this.sfx('whoosh');
+    this.dig.open(s.item, (b) => this.unearthed(s, b));
+  }
+  private unearthed(s: LiveSpot, bumps: number): void {
+    const lvl = Math.min(2, bumps), it = s.item, isNew = !this.book.found[it], legend = it === 'musicbox';
+    this.dmg += lvl; this.found.push(it);
+    this.book.found[it] = (this.book.found[it] ?? 0) + 1;
+    if (!lvl) this.book.intact![it] = (this.book.intact![it] ?? 0) + 1;
+    this.book.last = [...this.found];
+    const set = setOf(it), full = !legend && !this.book.sets!.includes(set.id) && set.items.every((i) => this.book.found[i]);
+    if (full) this.book.sets!.push(set.id);
+    store.setChoreState('icetreasure', this.book);
+    this.count.setLabel(`${this.found.length}/${this.spots.length}`);
+    this.sfx('success', { volume: 0.7 });
+    const got = set.items.filter((i) => this.book.found[i]).length;
+    this.toast(this.tt('it.' + it), [legend ? this.tt('legend') : isNew ? this.tt('newTag') : '', this.tt(['intact', 'chipped', 'cracked'][lvl]), `${this.tt('set.' + set.id)} ${got}/${set.items.length}`], legend ? 5600 : 2100);
+    if (legend) { this.playTune(); for (let i = 0; i < 6; i++) this.time.delayedCall(i * 800, () => this.juice.sparkle(this.dig.cx, this.dig.cy, FOCAL.gold, 18)); }
+    let wait = legend ? 6200 : 2500;
+    if (full) {
+      this.time.delayedCall(wait, () => { this.sfx('jingle'); this.sfx('star'); this.toast(this.tt('setDone'), [this.tt('set.' + set.id)], 2300); for (let i = 0; i < 5; i++) this.time.delayedCall(i * 260, () => this.juice.sparkle(140 + i * 110, this.dig.cy - 120 + (i % 2) * 190, [FOCAL.gold, 0xff9ab5, 0x9fe0ee][i % 3], 16)); });
+      wait += 2700;
+    }
+    this.time.delayedCall(wait, () => {
+      s.dug = true; s.flag?.destroy();
+      this.put(this.add.image(s.x, s.y, KEYS.hole), 5); this.world.sort('depth');
+      this.dig.close();
+      if (this.spots.every((q) => q.dug)) { this.openShelf(true); return; }
+      this.toWalk(); this.kid.cheer();
     });
   }
-  private toast(item: Item, isNew: boolean): void {
-    const cx = W / 2, cy = this.py + PH / 2;
-    const c = this.add.container(cx, cy).setDepth(2100).setAlpha(0);
-    const name = this.add.text(0, isNew ? 20 : 0, this.tt('it.' + item), { fontFamily: FONT_UI, fontSize: '44px', fontStyle: 'bold', color: hex(FOCAL.snow), stroke: hex(FOCAL.ink), strokeThickness: 7 }).setOrigin(0.5);
-    const g = this.add.graphics(), w = Math.max(name.width + 60, 260), h = isNew ? 130 : 76;
-    g.fillStyle(FOCAL.ink, 0.55); g.fillRoundedRect(-w / 2, -h / 2, w, h, 36);
-    c.add([g, name]);
-    if (isNew) {
-      c.add(this.add.text(0, -26, this.tt('newTag'), { fontFamily: FONT_UI, fontSize: '38px', fontStyle: 'bold', color: hex(FOCAL.gold), stroke: hex(FOCAL.ink), strokeThickness: 5 }).setOrigin(0.5));
-      this.sfx('chime'); this.juice.sparkle(cx, cy, FOCAL.gold, 12);
-    }
-    this.tweens.add({ targets: c, alpha: 1, y: cy - 10, duration: 320, ease: 'Back.easeOut' });
-    this.tweens.add({ targets: c, alpha: 0, duration: 400, delay: 1400, onComplete: () => c.destroy() });
+  private toast(head: string, lines: string[], ms: number): void {
+    const ls = lines.filter(Boolean), c = this.add.container(W / 2, this.dig.cy + 170).setDepth(2100).setAlpha(0);
+    const mk = (s: string, size: number, col: number, y: number) => this.add.text(0, y, s, { fontFamily: FONT_UI, fontSize: `${size}px`, fontStyle: 'bold', align: 'center', color: hex(col), wordWrap: { width: 560 } }).setOrigin(0.5, 0);
+    const t = mk(head, 42, FOCAL.snow, 0), subs: Phaser.GameObjects.Text[] = []; let y = t.height + 4;
+    ls.forEach((l, i) => { const s = mk(l, 28, i === 0 && ls.length === 3 ? FOCAL.gold : 0xd6e8ff, y); subs.push(s); y += s.height + 2; });
+    const w = Math.max(t.width, ...subs.map((s) => s.width)) + 70, g = this.add.graphics();
+    g.fillStyle(FOCAL.ink, 0.72); g.fillRoundedRect(-w / 2, -20, w, y + 38, 36);
+    c.add([g, t, ...subs]);
+    this.tweens.add({ targets: c, alpha: 1, y: c.y - 14, duration: 320, ease: 'Back.easeOut' });
+    this.tweens.add({ targets: c, alpha: 0, duration: 350, delay: ms, onComplete: () => c.destroy() });
+  }
+  private playTune(): void {
+    let t = 250;
+    for (const [n, b] of TUNE) { this.time.delayedCall(t, () => this.sfx('ding', { pitch: 0.8 * 2 ** (n / 12), volume: 0.9 })); t += b * 400; }
   }
 
-  // ── phases ───────────────────────────────────────────────────────────────────────────────────
-  private clearSnowRest(): void {
-    this.st = 'polish'; this.hasLast = false;
-    this.sfx('whoosh', { pitch: 1.2 });
-    this.tweens.add({ targets: this.snowRT, alpha: 0, duration: 450, onComplete: () => this.snowRT.setVisible(false) });
-    this.flakes.explode(30, this.px + PW / 2, this.py + PH / 2);
-    this.setHint(this.tt('polish'));
-  }
-  private clearFrostRest(): void {
-    this.st = 'chip'; this.hasLast = false;
-    this.frostCells.fill(1);
-    this.tweens.add({ targets: this.frostRT, alpha: 0, duration: 450, onComplete: () => this.frostRT.setVisible(false) });
-    this.sfx('chime'); this.juice.sparkle(this.px + PW / 2, this.py + PH / 2, 0xdff6ff, 16);
-    this.setHint(this.tt('chip'));
+  // ── display shelf ────────────────────────────────────────────────────────────────────────────
+  private openShelf(last: boolean): void {
+    this.setLens(false); this.stop(); this.mode = 'shelf'; this.hud(false); this.count.setVisible(false); this.setHint('');
+    const top = this.rows.top + 90, k = Math.min(1, (this.rows.bottom - 100 - top) / 900);
+    const box = this.overlay = this.add.container(W / 2, top + 450 * k).setDepth(900).setScale(k).setAlpha(0);
+    box.add([this.add.rectangle(0, 0, W * 2, H * 3, 0x16244e, 0.6), this.add.image(0, 0, KEYS.shelf), title(this, 0, -398, this.tt('shelfTitle'), 50)]);
+    SETS.forEach((s, r) => {
+      const y = 188 + r * 134 - 450, full = s.items.every((i) => this.book.found[i]);
+      box.add(this.add.text(-296, y - 54, (full ? '★ ' : '') + this.tt('set.' + s.id), { fontFamily: FONT_UI, fontSize: '25px', fontStyle: 'bold', color: hex(full ? FOCAL.gold : FOCAL.cream), wordWrap: { width: 158 } }).setOrigin(0, 0.5));
+      s.items.forEach((it, i) => {
+        const n = this.book.found[it] ?? 0, x = -78 + i * 112, im = this.add.image(x, y - 48, itemKey(it)).setScale(0.76);
+        if (!n) im.setTint(0x140c18).setAlpha(0.45);
+        box.add(im);
+        if (n > 1) box.add(this.add.text(x + 32, y - 14, `×${n}`, { fontFamily: FONT_UI, fontSize: '22px', fontStyle: 'bold', color: hex(FOCAL.snow), stroke: hex(FOCAL.ink), strokeThickness: 5 }).setOrigin(0.5));
+        if (last && this.found.includes(it)) { im.setScale(0.1); this.tweens.add({ targets: im, scale: 0.8, duration: 450, delay: 350 + this.found.indexOf(it) * 260, ease: 'Back.easeOut', onStart: () => this.sfx('pop', { pitch: 1.1 + i * 0.1 }) }); }
+        if (it === 'musicbox' && n) im.setInteractive({ useHandCursor: true }).on('pointerup', () => { if (this.time.now > this.lockT) { this.lockT = this.time.now + 6500; this.playTune(); } });
+      });
+    });
+    this.sfx('chime');
+    this.tweens.add({ targets: box, alpha: 1, duration: 260 });
+    const btn = this.shelfBtn = pill(this, W / 2, this.rows.bottom - 40, this.tt('shelfOk'), () => {
+      if (this.mode !== 'shelf') return;
+      btn.setVisible(false); this.shelfBtn = undefined; this.lockT = 0;
+      this.time.delayedCall(300, () => btn.destroy());
+      if (last) { this.mode = 'end'; this.complete({ quality: Math.max(0.3, 1 - 0.1 * this.dmg - 0.07 * this.slips) }, this.book); } else { this.dropOverlay(); this.toWalk(); }
+    }, { width: 280, height: 88, fill: FOCAL.pine, alpha: 0.95 });
   }
 
-  private frac(a: ArrayLike<number>, th: number): number {
-    let n = 0; for (let i = 0; i < a.length; i++) if (a[i] >= th) n++;
-    return n / a.length;
-  }
-  private itemAvg(s: Slot): number {
-    const x0 = Math.floor((s.lx - 48) / CS), x1 = Math.floor((s.lx + 48) / CS), y0 = Math.floor((s.ly - 48) / CS), y1 = Math.floor((s.ly + 48) / CS);
-    let sum = 0, n = 0;
-    for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) { if (cx < 0 || cy < 0 || cx >= GX || cy >= GY) continue; sum += this.frostCells[cy * GX + cx]; n++; }
-    return n ? sum / n : 0;
-  }
-
-  update(_t: number, _d: number): void {
-    if (this.dirty) { this.dirty = false; this.snowRT.render(); this.frostRT.render(); }
-    if (this.st === 'brush') {
-      this.snowPct = this.frac(this.snowCells, 1);
-      if (this.snowPct >= this.snowNeed) this.clearSnowRest();
-    } else if (this.st === 'polish') {
-      this.frostPct = this.frac(this.frostCells, 0.75);
-      if (this.frostPct >= this.frostNeed) this.clearFrostRest();
-    }
-    if (this.st !== 'brush') {
-      for (const s of this.slots) {
-        if (s.done) continue;
-        s.avg = this.st === 'chip' ? 1 : this.itemAvg(s);
-        const k = Phaser.Math.Clamp((s.avg - 0.3) / 0.5, 0, 1);
-        s.sharp.setAlpha(k); s.blur.setAlpha(0.95 * (1 - k));
-        if (!s.ready && s.avg >= 0.7) { s.ready = true; this.sfx('chime', { pitch: 1.3, volume: 0.45 }); this.juice.sparkle(this.px + s.lx, this.py + s.ly, 0xffffff, 8); this.juice.pop(s.sharp, 0.1); }
+  // ── loop ─────────────────────────────────────────────────────────────────────────────────────
+  update(): void {
+    const all = Phaser.Math.Clamp(this.game.loop.rawDelta / 1000, 0.001, 0.25), n = Math.ceil(all / 0.05), dt = all / n; // raw delta + sub-steps: Phaser smooths long frames down to 16 ms, which would make a slow phone crawl
+    if (this.mode === 'dig') { this.dig.update(); return; }
+    if (this.mode !== 'walk' && this.mode !== 'cut') return;
+    if (this.mode === 'walk') {
+      this.pFrames++; // a tap that spans one slow frame is still a tap
+      for (let i = 0; i < n; i++) this.walk(dt);
+      const near = !!this.nearSpot() && !this.lensOn;
+      if (near !== this.digBtn.visible) { this.digBtn.setVisible(near); if (near) this.juice.pop(this.digBtn, 0.12); }
+      for (const s of this.spots) {
+        if (s.seen) continue;
+        const d = Math.hypot(s.x - this.kx, s.y - this.ky), a = d < 230 ? 0.75 * (1 - d / 230) * Math.max(0, Math.sin(this.time.now / 420 + s.x)) : 0;
+        s.glint.setAlpha(a).setScale(0.5 + a);
       }
     }
-    this.expose();
+    this.stepThin(all);
+    this.scroll(1 - Math.exp(-6 * all));
+    if (this.lensOn) this.stepLens(all);
   }
 
-  private expose(): void {
-    (window as unknown as { __icetreasure?: unknown }).__icetreasure = {
-      state: this.st, done: this.st === 'end', H, patch: { x: this.px, y: this.py, w: PW, h: PH }, R: this.R, fast: this.fast,
-      snowPct: Math.round(this.snowPct * 100) / 100, frostPct: Math.round(this.frostPct * 100) / 100,
-      items: this.slots.map((s) => ({ item: s.item, x: this.px + s.lx, y: this.py + s.ly, avg: Math.round(s.avg * 100) / 100, ready: s.ready, hits: s.hits, done: s.done })),
-      found: this.found.slice(), misses: this.misses, collection: this.book.found, isNew: this.isNew, needHits: this.needHits,
+  private expose(): unknown {
+    const sc = (p: { x: number; y: number }) => ({ x: p.x + this.world.x, y: p.y + this.world.y }), d = this.dig;
+    return {
+      state: this.mode, done: this.mode === 'end', H, fast: this.fast, kid: { x: this.kx, y: this.ky, ...{ sx: this.kx + this.world.x, sy: this.ky + this.world.y } }, speed: Math.hypot(this.vx, this.vy),
+      world: { x: this.world.x, y: this.world.y }, buttons: this.toolPos, shelfBtn: this.shelfBtn ? { x: this.shelfBtn.x, y: this.shelfBtn.y } : null,
+      spots: this.spots.map((s) => ({ item: s.item, x: s.x, y: s.y, scr: sc(s), seen: s.seen, dug: s.dug, hinted: s.hinted, clear: s.clear, clue: this.clue(s) })),
+      thin: this.thin.map((t) => ({ x: t.x, y: t.y, r: t.r, stress: t.stress })), fisher: { x: this.map.fisher.x, y: this.map.fisher.y }, hintUsed: this.hintUsed, slips: this.slips,
+      dig: { st: d.st, tool: d.tool, cx: d.cx, cy: d.cy, x: d.px, y: d.py, snowPct: d.snowPct, frostPct: d.frostPct, bumps: d.bumps, pick: d.btnPos('pick'), chisel: d.btnPos('chisel'), chunks: d.chunks.map((c) => ({ ring: c.ring, gone: c.gone, ...d.chunkPos(c) })) },
+      found: this.found.slice(), collection: this.book.found, sets: this.book.sets, lens: this.lensOn,
     };
   }
 }
