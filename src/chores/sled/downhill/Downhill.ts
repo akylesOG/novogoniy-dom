@@ -22,7 +22,6 @@ export interface Host {
   sfx(name: string, o?: PlayOpts): void;
   rows: { top: number; bottom: number; left: number; right: number };
   /** pay the day's stars through ChoreScene.complete (daily rules) */
-  finish(quality: number): void;
   restart(data: Record<string, unknown>): void;
 }
 
@@ -971,13 +970,19 @@ export class Downhill {
     const q = Math.max(this.o.q, [0, 0.3, 0.5, 0.8][flakes]);
     const btn: [string, () => void, number?][] = [[tt('dh.again'), () => this.host.restart({ sledMode: 'tracks', sledTrack: idx, sledQ: q })]];
     if (idx + 1 < TRACKS.length) btn.push([tt('dh.next'), () => this.host.restart({ sledMode: 'tracks', sledTrack: idx + 1, sledQ: q }), FOCAL.pine]);
-    btn.push([tt('dh.tracks'), () => this.host.restart({ sledMode: 'tracks', sledQ: q })]);
-    btn.push([tt('dh.done'), () => { c.destroy(); this.host.finish(q); }, 0xb5793a]);
+    btn.push([tt('dh.done'), () => this.back(), 0xb5793a]);
     this.resultButtons(c, cy + 130, btn);
     this.resultQ = q;
   }
 
   private resultQ = 0;
+
+  /** ← / «Готово»: a track (ride or result) → the track grid; the grid or an endless run → the mode picker. */
+  back(): void {
+    const q = Math.max(this.o.q, this.resultQ);
+    if (this.o.mode === 'tracks' && this.st !== 'select') this.host.restart({ sledMode: 'tracks', sledQ: q });
+    else this.host.restart({ sledMenu: 1, sledQ: q });
+  }
 
   private showEndless(dist: number, score: number): void {
     this.st = 'result';
@@ -996,8 +1001,7 @@ export class Downhill {
     this.resultQ = q;
     this.resultButtons(c, cy + 90, [
       [tt('dh.again'), () => this.host.restart({ sledMode: 'endless', sledQ: q }), FOCAL.pine],
-      [tt('dh.done'), () => { c.destroy(); this.host.finish(q); }, 0xb5793a],
-      [tt('dh.modes'), () => this.host.restart({ sledMenu: 1, sledQ: q })],
+      [tt('dh.done'), () => this.back(), 0xb5793a],
     ]);
   }
 

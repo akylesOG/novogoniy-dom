@@ -7,7 +7,8 @@ import { fadeTo } from './ui';
  *
  * One "guard" history entry sits on top of the page's own entry (same URL, so ?scene= deep links are untouched).
  * A back press pops the guard → popstate → we navigate in the game and push the guard again:
- *   chore → hub (or the village map for pond/forest/fair chores), map/shop/wardrobe/radio/settings → hub.
+ *   chore → its own ← (multi-screen chores like snowball/sled step back: game → grid → mode picker → hub;
+ *   others go to the hub, or the village map / pond for place chores), map/shop/wardrobe/radio/settings → hub.
  * On the hub / title screen the first press shows «Нажми ещё раз, чтобы выйти» and leaves the guard off, so a
  * second press within 2 s really leaves (closes the installed app). After 2 s (or on the next tap) it is re-armed.
  *
@@ -46,7 +47,7 @@ export function wireBackButton(game: Phaser.Game): void {
 /** Same path as the scene's own ← button. */
 function goBack(sc: Phaser.Scene): void {
   const s = sc as unknown as { exitToHub?: () => void; go?: (key: string) => void };
-  if (typeof s.exitToHub === 'function') s.exitToHub();          // ChoreScene (knows hub vs map)
+  if (typeof s.exitToHub === 'function') s.exitToHub();          // ChoreScene (knows hub vs map; snowball/sled step back)
   else if (typeof s.go === 'function') s.go('hub');               // Map, Shop (guarded leave)
   else fadeTo(sc, 'hub');                                         // Settings, Wardrobe, Radio, …
 }

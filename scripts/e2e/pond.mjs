@@ -1,6 +1,6 @@
 // POND LOBBY. Run: node scripts/e2e/pond.mjs [--lang en] [--time 17:00]
 //   hub → map → «Пруд» → pond lobby (window.__pond.spots) → skating spot → chore:skating → finish → Continue → back in the
-//   pond lobby (done ✓ drawn) → ← → map at the pond. Fails on any page error.
+//   pond lobby (played-today chip drawn) → ← → map at the pond. Fails on any page error.
 import { startHarness } from '../lib/harness.mjs';
 import assert from 'node:assert/strict';
 

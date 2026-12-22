@@ -47,7 +47,16 @@ export interface ChoreDef {
    * Called after hubState decorations. `layout` is the HubLayout from src/scenes/hub/layout.ts.
    */
   hubDraw?: (scene: Phaser.Scene, layout: unknown) => void;
+  /**
+   * Optional: short progress chip for the hub / pond badge once the chore was played today, read from its saved
+   * state (save.chores[id].state), e.g. «❄ 12/45» or «🐟 3/5». undefined → the badge shows today's 1–3 ★.
+   */
+  hubBadge?: (state: unknown) => string | undefined;
 }
+
+/** Number of keys with a positive count in a { [thing]: times } collection (for hubBadge chips). */
+export const collected = (o: unknown): number =>
+  o && typeof o === 'object' ? Object.values(o).filter((n) => Number(n) > 0).length : 0;
 
 /** A thing the Hub draws to show a finished chore (e.g. salad on the table, snowman in the yard). */
 export interface HubDecoration {

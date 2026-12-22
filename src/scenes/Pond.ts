@@ -10,13 +10,14 @@ import { store } from '../core/save';
 import { FOCAL, FONT_UI, H, PALETTES, hex } from '../core/style';
 import { fadeIn, fadeTo, pill } from '../core/ui';
 import { addBackdrop, addSnow } from '../world';
+import { doneBadge } from './hub/hotspots';
 import { EXTERIOR_TINT } from './hub/paint';
 import { bakeGround, bakeProp, bakeScenery, groundKey } from './pond/art';
 import { pondLayout, type Pt } from './pond/layout';
 
 /**
  * POND — the village pond as its own lobby (like the home hub). Reached from the village map ('Пруд'); one tappable
- * spot per pond chore (placeChores('pond')): a small prop, a name pill and the usual done ★ badge. Only chores that
+ * spot per pond chore (placeChores('pond')): a small prop, a name pill and the usual played-today progress chip (doneBadge). Only chores that
  * exist are shown. Chores with room 'pond' come back here (ChoreScene.exitToHub); ← / system back → the map.
  * Test hook: window.__pond = { ready, spots: [ids], pos: { id: {x, y} } }.
  */
@@ -106,7 +107,7 @@ export default class Pond extends Phaser.Scene {
       // warm focal glow under the prop
       this.add.image(p.x, p.y - 40, 'glow').setTint(FOCAL.gold).setBlendMode(Phaser.BlendModes.ADD).setScale(1.6).setAlpha(done ? 0.18 : 0.3).setDepth(depth - 1);
 
-      const m = this.add.container(p.x, p.y - 60).setDepth(900);
+      const m = done ? doneBadge(this, def, p.x + 56, p.y - 118, i * 200).setDepth(900) : this.add.container(p.x, p.y - 60).setDepth(900);
       if (!done) {
         const disc = this.add.image(0, 0, 'dot').setTint(FOCAL.ink).setAlpha(0.32).setScale(1.9);
         const glow = this.add.image(0, 0, 'glow').setTint(FOCAL.gold).setBlendMode(Phaser.BlendModes.ADD).setScale(0.7).setAlpha(0.7);
@@ -118,14 +119,6 @@ export default class Pond extends Phaser.Scene {
         this.tweens.add({ targets: glow, scale: 1.0, alpha: 1, duration: 1300, yoyo: true, repeat: -1, ease: 'Sine.easeInOut', delay });
         this.tweens.add({ targets: spark, scale: 1.45, angle: 45, duration: 1300, yoyo: true, repeat: -1, ease: 'Sine.easeInOut', delay });
         this.tweens.add({ targets: ring, scale: { from: 0.7, to: 1.7 }, alpha: { from: 0.9, to: 0 }, duration: 1800, repeat: -1, ease: 'Sine.easeOut', delay, repeatDelay: 600 });
-      } else {
-        m.add([
-          this.add.image(1, 3, 'star').setTint(FOCAL.ink).setAlpha(0.35).setScale(0.62),
-          this.add.image(0, 0, 'star').setTint(FOCAL.gold).setScale(0.6),
-          this.add.text(0, 2, '✓', { fontFamily: FONT_UI, fontSize: '22px', fontStyle: 'bold', color: hex(FOCAL.ink) }).setOrigin(0.5),
-        ]);
-        m.setPosition(p.x + 56, p.y - 118);
-        this.tweens.add({ targets: m, y: m.y - 4, duration: 1800, yoyo: true, repeat: -1, ease: 'Sine.easeInOut', delay: i * 200 });
       }
 
       // label pill under the prop

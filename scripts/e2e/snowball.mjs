@@ -93,7 +93,10 @@ try {
   await shot('5-result');
 
   const H = s.H;
+  // Continue → back to the mode picker (replay / other modes); ← on the picker → hub
   await g.tap(360, H / 2 + 190);
+  s = await until((s) => s.ui.normal && s.state !== 'done', 'mode picker after the round', 90000);
+  await g.eval(() => window.__game.scene.getScene('chore:snowball').exitToHub());
   await g.waitForScene('hub', 90000);
   const save = await g.save();
   assert.equal(save.chores.snowball.timesDone, 1, 'timesDone');
@@ -154,6 +157,20 @@ try {
     assert.ok(flakes >= 1, `level 1 snowflakes saved (got ${flakes})`);
     assert.ok(v.ui.next, 'next level offered');
     console.log('✓ levels: level 1 cleared with', flakes, 'snowflake(s), session quality', v.sessionQuality);
+    // ← steps back: result → level grid → mode picker → (pays once) result card → hub; reopening shows the picker
+    const back = () => p.eval(() => window.__game.scene.getScene('chore:snowball').exitToHub());
+    await back();
+    v = await wait((v) => v.ui.lv1 && !v.ui.again, 'level grid after ←');
+    await back();
+    v = await wait((v) => v.ui.normal && v.ui.levels, 'picker after ←');
+    await back();
+    await p.page.waitForFunction(() => window.__game.scene.getScene('chore:snowball').children.list.some((o) => o.depth === 3001 && o.alpha > 0.99), null, { timeout: 60000 });
+    assert.equal((await p.save()).chores.snowball.timesDone, 1, 'levels session paid once on leaving');
+    await back();
+    await p.waitForScene('hub', 90000);
+    await p.eval(() => window.__game.scene.getScene('hub').scene.start('chore:snowball'));
+    v = await wait((v) => v.ui.normal && v.ui.levels && v.ui.endless, 'picker on reopening (not the last level)');
+    console.log('✓ levels: ← steps back to grid → picker → hub; reopening shows the mode picker');
     await p.page.close();
   }
 
@@ -179,8 +196,10 @@ try {
     let sv = await p.save();
     const best = sv.chores.snowball?.state?.sb?.best?.normal ?? 0;
     assert.equal(best, v.endless.score, 'best score saved');
-    // «Готово» → the session pays through the normal daily rules (core result card)
+    // «Готово» → the mode picker; ← there → the session pays through the normal daily rules (core result card)
     await p.tap(v.ui.done.x, v.ui.done.y);
+    v = await wait((v) => v.ui.normal && v.ui.endless, 'picker after «Готово»');
+    await p.eval(() => window.__game.scene.getScene('chore:snowball').exitToHub());
     await p.page.waitForFunction(() => window.__game.scene.getScene('chore:snowball').children.list.some((o) => o.depth === 3001 && o.alpha > 0.99), null, { timeout: 60000 });
     sv = await p.save();
     assert.equal(sv.chores.snowball.timesDone, 1, 'endless session completed once');

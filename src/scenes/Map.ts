@@ -260,8 +260,10 @@ export default class MapScene extends Phaser.Scene {
       if (!soon && id !== 'home') {
         const mx = txt.x + txt.width / 2 + 20;
         if (allDone) {
-          parts.push(this.add.image(mx, 0, 'star').setTint(FOCAL.gold).setScale(0.38));
-          parts.push(this.add.text(mx, 1, '✓', { fontFamily: FONT_UI, fontSize: '16px', fontStyle: 'bold', color: hex(FOCAL.ink) }).setOrigin(0.5));
+          // all played today: a gold star that keeps twinkling (replayable, not "finished")
+          const st = this.add.image(mx, 0, 'star').setTint(FOCAL.gold).setScale(0.38);
+          parts.push(st);
+          this.tweens.add({ targets: st, scale: 0.46, angle: 12, duration: 1300, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
         } else {
           const g = this.add.image(mx, 0, 'glow').setTint(FOCAL.gold).setBlendMode(Phaser.BlendModes.ADD).setScale(0.3).setAlpha(0.8);
           const sp2 = this.add.image(mx, 0, 'spark').setTint(FOCAL.gold).setScale(0.62);
@@ -360,7 +362,8 @@ export default class MapScene extends Phaser.Scene {
       const stars = this.add.text(-w / 2 + 112, 20, '★★★'.slice(0, rec.bestStars) + '☆☆☆'.slice(0, 3 - Math.min(3, rec.bestStars)),
         { fontFamily: FONT_UI, fontSize: '24px', color: hex(FOCAL.gold) }).setOrigin(0, 0.5);
       row.add([bg, icon, name, stars]);
-      if (done) row.add(this.add.text(w / 2 - 50, 0, tt('doneToday'), { fontFamily: FONT_UI, fontSize: '22px', fontStyle: 'bold', color: hex(FOCAL.gold) }).setOrigin(1, 0.5));
+      const chip = done ? (def.hubBadge?.(rec.state) ?? `${tt('doneToday')} ${'★'.repeat(Math.max(1, Math.min(3, rec.dayStars ?? rec.bestStars)))}`) : '';
+      if (done) row.add(this.add.text(w / 2 - 50, 0, chip, { fontFamily: FONT_UI, fontSize: '22px', fontStyle: 'bold', color: hex(FOCAL.gold) }).setOrigin(1, 0.5));
       row.setSize(w - 48, rowH - 12).setInteractive({ useHandCursor: true });
       row.on('pointerup', () => {
         if (this.state !== 'card') return;

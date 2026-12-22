@@ -5,6 +5,7 @@ import SnowballScene from './Scene';
 import strings from './i18n';
 import { starsOf } from './geom';
 import { hubSvg } from './hub';
+import { LEVELS, readProgress, totalFlakes } from './modes';
 
 const PHASES: DayPhase[] = ['day', 'dawn', 'dusk', 'night'];
 
@@ -19,6 +20,13 @@ const def: ChoreDef = {
   // quality = hits / (throws · 0.55), see geom.ts → ≥0.75 ★★★, ≥0.4 ★★, else ★
   stars: (r) => starsOf(r.quality),
   resets: 'daily',
+  /** Levels: snowflakes earned at the current difficulty; else the best endless score. */
+  hubBadge: (state) => {
+    const p = readProgress(state);
+    const fl = totalFlakes(p, p.diff);
+    if (fl > 0) return `❄ ${fl}/${LEVELS.length * 3}`;
+    return p.best[p.diff] > 0 ? `∞ ${p.best[p.diff]}` : undefined;
+  },
   /** Today's fight leaves a few snowball splats on the front fence, below the fort (until the daily reset). */
   hubState: (_save, doneToday) => {
     if (!doneToday) return null;

@@ -16,7 +16,8 @@ export interface Hotspot { id: string; rect: Rect; marker: Phaser.GameObjects.Co
 
 /**
  * One soft pulsing sparkle per chore. Tap → the marker pops, a small name pill rises above it,
- * then `onStart(id)` (the scene fades out and opens the chore). Done-today chores show a gold ✓ star instead.
+ * then `onStart(id)` (the scene fades out and opens the chore). Chores played today show a small progress chip
+ * (doneBadge) that still twinkles, so replayable games never look "finished".
  */
 export function addHotspots(scene: Phaser.Scene, L: HubLayout, defs: ChoreDef[], onStart: (id: string) => void): Hotspot[] {
   const out: Hotspot[] = [];
@@ -44,7 +45,9 @@ export function addHotspots(scene: Phaser.Scene, L: HubLayout, defs: ChoreDef[],
     const rect = L.rects[def.id] ?? def.hotspot;
     const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2;
     const done = store.isDoneToday(def.id);
-    const m = scene.add.container(cx, cy).setDepth(MARKER_DEPTH);
+    const m = done && !grouped.has(def.id)
+      ? doneBadge(scene, def, rect.x + rect.w - 14, rect.y + 14, i * 200)
+      : scene.add.container(cx, cy).setDepth(MARKER_DEPTH);
 
     if (!done) {
       // reads on bright (stove, snow) and dark (night) backgrounds alike
@@ -58,13 +61,6 @@ export function addHotspots(scene: Phaser.Scene, L: HubLayout, defs: ChoreDef[],
       scene.tweens.add({ targets: glow, scale: 1.0, alpha: 1, duration: 1300, yoyo: true, repeat: -1, ease: 'Sine.easeInOut', delay });
       scene.tweens.add({ targets: spark, scale: 1.45, angle: 45, duration: 1300, yoyo: true, repeat: -1, ease: 'Sine.easeInOut', delay });
       scene.tweens.add({ targets: ring, scale: { from: 0.7, to: 1.7 }, alpha: { from: 0.9, to: 0 }, duration: 1800, repeat: -1, ease: 'Sine.easeOut', delay, repeatDelay: 600 });
-    } else if (!grouped.has(def.id)) {
-      const shadow = scene.add.image(1, 3, 'star').setTint(FOCAL.ink).setAlpha(0.35).setScale(0.62);
-      const star = scene.add.image(0, 0, 'star').setTint(FOCAL.gold).setScale(0.6);
-      const check = scene.add.text(0, 2, '✓', { fontFamily: FONT_UI, fontSize: '22px', fontStyle: 'bold', color: hex(FOCAL.ink) }).setOrigin(0.5);
-      m.add([shadow, star, check]);
-      m.setPosition(rect.x + rect.w - 14, rect.y + 14);
-      scene.tweens.add({ targets: m, y: m.y - 4, duration: 1800, yoyo: true, repeat: -1, ease: 'Sine.easeInOut', delay: i * 200 });
     }
 
     const zw = Math.max(88, rect.w), zh = Math.max(88, rect.h);
@@ -97,21 +93,46 @@ function hotspotName(id: string): string {
   return name;
 }
 
-/** One gold ✓ star for a room with n of total chores done today, with a small "n/total" chip. */
-function roomBadge(scene: Phaser.Scene, x: number, y: number, n: number, total: number): void {
-  const m = scene.add.container(x, y).setDepth(MARKER_DEPTH);
-  const shadow = scene.add.image(1, 3, 'star').setTint(FOCAL.ink).setAlpha(0.35).setScale(0.66);
-  const star = scene.add.image(0, 0, 'star').setTint(FOCAL.gold).setScale(0.64);
-  const check = scene.add.text(0, 2, '✓', { fontFamily: FONT_UI, fontSize: '22px', fontStyle: 'bold', color: hex(FOCAL.ink) }).setOrigin(0.5);
-  m.add([shadow, star, check]);
-  if (n < total) {
-    const chip = scene.add.text(0, 30, `${n}/${total}`, {
-      fontFamily: FONT_UI, fontSize: '17px', fontStyle: 'bold', color: hex(FOCAL.snow), backgroundColor: 'rgba(29,35,51,0.6)',
-      padding: { x: 6, y: 1 },
-    }).setOrigin(0.5);
-    m.add(chip);
+/**
+ * Played today: a small chip that invites a replay instead of a "finished" ✓. Shows the chore's own progress
+ * (ChoreDef.hubBadge, e.g. «❄ 12/45», «🐟 3/5») or else today's 1–3 ★, with a twinkling sparkle and a soft bob.
+ * x, y = where the chip's centre would like to sit (kept on screen). Also used by the pond lobby.
+ */
+export function doneBadge(scene: Phaser.Scene, def: ChoreDef, x: number, y: number, delay = 0): Phaser.GameObjects.Container {
+  const rec = store.chore(def.id);
+  let text: string | undefined;
+  try { text = def.hubBadge?.(rec.state); } catch (e) { console.warn('[hub] hubBadge failed', def.id, e); }
+  const n = Phaser.Math.Clamp(rec.dayStars ?? rec.bestStars, 1, 3);
+  return chip(scene, x, y, delay, text, n);
+}
+
+/** Pill with either a text or n small gold stars, a twinkling spark on its corner, gently bobbing. */
+function chip(scene: Phaser.Scene, x: number, y: number, delay: number, text: string | undefined, n: number): Phaser.GameObjects.Container {
+  const h = 40;
+  const parts: Phaser.GameObjects.GameObject[] = [];
+  let w: number;
+  if (text) {
+    const txt = scene.add.text(0, 1, text, { fontFamily: FONT_UI, fontSize: '22px', fontStyle: 'bold', color: hex(FOCAL.snow) }).setOrigin(0.5);
+    w = txt.width + 26;
+    parts.push(txt);
+  } else {
+    w = 18 + n * 26;
+    for (let k = 0; k < n; k++) parts.push(scene.add.image(-w / 2 + 22 + k * 26, 0, 'star').setTint(FOCAL.gold).setScale(0.3));
   }
-  scene.tweens.add({ targets: m, y: y - 4, duration: 1800, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+  const bg = scene.add.graphics();
+  bg.fillStyle(FOCAL.ink, 0.66).fillRoundedRect(-w / 2, -h / 2, w, h, h / 2);
+  bg.lineStyle(2, FOCAL.gold, 0.75).strokeRoundedRect(-w / 2, -h / 2, w, h, h / 2);
+  const spark = scene.add.image(w / 2 - 4, -h / 2 + 2, 'spark').setTint(FOCAL.gold).setScale(0.5);
+  const m = scene.add.container(Phaser.Math.Clamp(x, w / 2 + 8, 720 - w / 2 - 8), y, [bg, ...parts, spark]).setDepth(MARKER_DEPTH);
+  // "play again": the spark twinkles, the chip breathes
+  scene.tweens.add({ targets: spark, scale: { from: 0.3, to: 0.75 }, angle: 90, alpha: { from: 0.5, to: 1 }, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.easeInOut', delay });
+  scene.tweens.add({ targets: m, y: y - 4, duration: 1800, yoyo: true, repeat: -1, ease: 'Sine.easeInOut', delay });
+  return m;
+}
+
+/** One chip for a crowded room: ★ n/total of its chores played today (tap the spots to replay). */
+function roomBadge(scene: Phaser.Scene, x: number, y: number, n: number, total: number): void {
+  chip(scene, x, y, 0, `★ ${n}/${total}`, 0);
 }
 
 function namePill(scene: Phaser.Scene, x: number, y: number, text: string): void {

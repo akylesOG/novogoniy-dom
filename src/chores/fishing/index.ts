@@ -1,4 +1,5 @@
-import type { ChoreDef } from '../../core/registry';
+import { collected, type ChoreDef } from '../../core/registry';
+import { SPECIES } from './art';
 import FishingScene from './Scene';
 import strings from './i18n';
 
@@ -17,6 +18,7 @@ const def: ChoreDef = {
   // quality = 1 − 0.15 per fish that got away → ≥0.8 ★★★, ≥0.55 ★★, else ★
   stars: (r) => (r.quality >= 0.8 ? 3 : r.quality >= 0.55 ? 2 : 1),
   resets: 'daily',
+  hubBadge: (state) => `🐟 ${collected((state as { book?: unknown } | null)?.book)}/${SPECIES.length}`,
 };
 
 export default def;

@@ -164,6 +164,8 @@ export default class SnowballScene extends ChoreScene {
   private slowLeft = 0;
   private sessQ = 0;
   private paid = false;
+  /** Which menu is up (for ← : grid → picker → hub). */
+  private screen: 'picker' | 'grid' | 'other' = 'other';
   private fast = false;
   private groupSeq = 0;
   private groups = new Map<number, { left: number; hit: boolean; friend: boolean }>();
@@ -192,6 +194,9 @@ export default class SnowballScene extends ChoreScene {
     this.prog = readProgress(store.chore('snowball').state);
     this.diff = data.diff ?? this.prog.diff;
     this.sessQ = data.sessQ ?? 0;
+    // Phaser keeps the last start data when a scene is started without any (the hub does that): forget it, so
+    // opening the chore again always lands on the mode picker, never inside the last level / endless run.
+    this.scene.settings.data = {};
     this.layout();
     this.ph = clockPhase();
     this.ext = EXTERIOR_TINT[this.ph];
@@ -1087,6 +1092,7 @@ export default class SnowballScene extends ChoreScene {
     this.menu?.destroy();
     this.menu = undefined;
     this.ui = {};
+    this.screen = 'other';
   }
 
   private showPicker(): void {
@@ -1095,6 +1101,7 @@ export default class SnowballScene extends ChoreScene {
       (mode) => (mode === 'normal' ? this.startNormal() : mode === 'levels' ? this.showGrid() : this.startEndless()),
       (d) => this.setDiff(d));
     this.menu = m.c; this.ui = m.ui;
+    this.screen = 'picker';
   }
 
   private showGrid(): void {
@@ -1102,6 +1109,7 @@ export default class SnowballScene extends ChoreScene {
     this.mode = 'levels';
     const m = levelGrid(this, this.tt, this.prog, this.diff, (i) => this.startLevel(i), () => { this.mode = 'normal'; this.showPicker(); }, (d) => this.setDiff(d));
     this.menu = m.c; this.ui = m.ui;
+    this.screen = 'grid';
   }
 
   private setDiff(d: Diff): void {
@@ -1116,7 +1124,8 @@ export default class SnowballScene extends ChoreScene {
     store.setChoreState('snowball', { ...(prev && typeof prev === 'object' ? prev : {}), sb: this.prog });
   }
 
-  private restartWith(mode: Mode, level?: number): void {
+  /** No mode → the picker. */
+  private restartWith(mode?: Mode, level?: number): void {
     this.scene.restart({ mode, level, diff: this.diff, sessQ: this.sessQ });
   }
 
@@ -1618,7 +1627,7 @@ export default class SnowballScene extends ChoreScene {
         lines: [this.tt('m.waveN', { n: this.wave }), this.tt('m.best', { n: this.prog.best[this.diff] })],
         buttons: [
           { key: 'again', text: this.tt('m.again'), fill: FOCAL.tangerine, onTap: () => this.restartWith('endless') },
-          { key: 'done', text: this.tt('m.done'), fill: FOCAL.pine, onTap: () => this.exitToHub() },
+          { key: 'done', text: this.tt('m.done'), fill: FOCAL.pine, onTap: () => this.restartWith() },
         ],
       }, (x, y, c) => this.juice.sparkle(x, y, c, 10));
       this.menu = r.c; this.ui = r.ui;
@@ -1636,20 +1645,22 @@ export default class SnowballScene extends ChoreScene {
   }
 
   /**
-   * Leaving a mode session pays through the normal rules exactly once: the best quality of this visit goes to
-   * ChoreScene.complete() (stars once per day, a replay only pays the improvement). Nothing earned → just leave.
+   * ← (and the system back, src/core/back.ts) steps back one screen: a level / its result → the level grid, an
+   * endless run / the normal round / their result → the mode picker, the grid → the picker, the picker → home.
+   * Leaving from the picker pays this visit's best mode quality through ChoreScene.complete() exactly once (stars
+   * once per day, a replay only pays the improvement); the normal round already paid when it ended.
    */
   protected exitToHub(): void {
-    if (this.mode !== 'normal' && !this.paid) {
-      if (this.mode === 'endless' && this.state === 'play' && this.score > 0) this.saveBest();
-      if (this.sessQ > 0) {
-        this.paid = true;
-        this.state = 'done';
-        this.leaveAll();
-        this.closeMenu();
-        this.complete({ quality: this.sessQ });
-        return;
-      }
+    if (this.paid) { super.exitToHub(); return; }
+    if (this.mode === 'endless' && this.state === 'play' && this.score > 0) this.saveBest();
+    if (this.screen === 'grid') { this.mode = 'normal'; this.showPicker(); return; }
+    if (this.screen !== 'picker') { this.restartWith(this.mode === 'levels' ? 'levels' : undefined); return; }
+    if (this.sessQ > 0) {
+      this.paid = true;
+      this.state = 'done';
+      this.closeMenu();
+      this.complete({ quality: this.sessQ });
+      return;
     }
     super.exitToHub();
   }

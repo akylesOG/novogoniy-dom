@@ -24,7 +24,7 @@ import { drawGround, drawYardProps, yardDepth } from './hub/yard';
  *   - one hotspot per registry chore (skip debugOnly unless ?debug=1); tap → scene.start(choreKey(id))
  *     placement: hub/layout.ts `rects` by chore id, else def.hotspot
  *   - top bar: star balance (live via store.onChange), settings (⚙ → 'settings'); bottom: shop / wardrobe (if those scenes exist)
- *   - draws each chore's hubState() result; marks chores done today with a gold ✓ star
+ *   - draws each chore's hubState() result; marks chores played today with a replay-inviting progress chip (hub/hotspots.ts doneBadge)
  *   - calls markSceneReady('hub') at the end of create()
  */
 /**

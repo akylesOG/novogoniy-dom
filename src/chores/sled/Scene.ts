@@ -89,6 +89,11 @@ export default class SledScene extends ChoreScene {
 
   private menuPos: Record<string, [number, number]> | null = null;
   private menu?: Phaser.GameObjects.Container;
+  /** The downhill («Трассы» / «Бесконечная») when one is running. */
+  private dh?: Downhill;
+  /** Best mode quality of this visit (carried through restarts), paid once when leaving from the picker. */
+  private sessQ = 0;
+  private paid = false;
 
   constructor() { super('sled'); }
 
@@ -102,6 +107,10 @@ export default class SledScene extends ChoreScene {
     const fast = q.get('sledFast') === '1';
     // mode: picked in the menu (restart data) → URL (?sledMode=tracks|endless|normal, for tests) → the picker
     const data = (this.scene.settings.data ?? {}) as SledData;
+    // Phaser keeps the last start data when a scene is started without any (the hub does that): forget it, so
+    // opening the chore again always shows the mode picker, never the last track / endless run.
+    this.scene.settings.data = {};
+    this.sessQ = data.sledQ ?? 0;
     const urlMode = q.get('sledMode') as Mode | null;
     const mode: Mode | null = data.sledMenu ? null : (data.sledMode ?? urlMode ?? (q.get('sledAt') ? 'normal' : null));
     if (mode === 'tracks' || mode === 'endless') { this.buildDownhill(mode, data, q, fast); return; }
@@ -172,12 +181,11 @@ export default class SledScene extends ChoreScene {
       hint: (t) => this.setHint(t),
       sfx: (n, o) => this.sfx(n, o),
       rows: this.rows,
-      finish: (quality) => this.complete({ quality }),
       restart: (d) => this.scene.restart(d),
     };
     const urlTrack = Number(q.get('sledTrack'));
     const track = data.sledTrack ?? (data.sledMode ? null : urlTrack >= 1 && urlTrack <= 12 ? urlTrack - 1 : null);
-    new Downhill(host, { mode, track, fast, auto: q.get('sledAuto') === '1', q: data.sledQ ?? 0 });
+    this.dh = new Downhill(host, { mode, track, fast, auto: q.get('sledAuto') === '1', q: data.sledQ ?? 0 });
     addSnow(this, { density: 0.3, depth: 900 });
     applyCinematicLook(this);
   }
@@ -222,7 +230,7 @@ export default class SledScene extends ChoreScene {
   }
 
   private pickMode(m: Mode): void {
-    if (m !== 'normal') { this.scene.restart({ sledMode: m } satisfies SledData); return; }
+    if (m !== 'normal') { this.scene.restart({ sledMode: m, sledQ: this.sessQ } satisfies SledData); return; }
     this.menu?.destroy();
     this.menu = undefined;
     this.menuPos = null;
@@ -233,7 +241,7 @@ export default class SledScene extends ChoreScene {
 
   private resetState(): void {
     Object.assign(this, {
-      state: 'intro', gt: 0, acc: 0, tapQueued: false, holding: false, got: 0, combo: 0, lastStarT: -9, hintAt: 0, hintStage: 0,
+      state: 'intro', dh: undefined, paid: false, gt: 0, acc: 0, tapQueued: false, holding: false, got: 0, combo: 0, lastStarT: -9, hintAt: 0, hintStage: 0,
       sndT: 0, wobA: 0, wobV: 0, squashV: 0, squashA: 0, lean: 0, endAt: 0,
       layers: [], chunks: [], props: [], stars: [], flakes: [], flyStars: [],
     });
@@ -706,6 +714,27 @@ export default class SledScene extends ChoreScene {
         this.time.delayedCall(700, () => this.showTally());
       });
     });
+  }
+
+  /**
+   * ← (and the system back, src/core/back.ts) steps back one screen: downhill ride / result → the track grid or the
+   * picker (Downhill.back), the classic ride / its result → the picker, the picker → home. Leaving from the picker
+   * pays this visit's best mode quality through complete() once (stars once per day, only an improvement pays).
+   */
+  protected exitToHub(): void {
+    if (this.paid) { super.exitToHub(); return; }
+    if (this.dh) { this.dh.back(); return; }
+    if (this.state !== 'menu') { this.scene.restart({ sledMenu: 1, sledQ: this.sessQ } satisfies SledData); return; }
+    if (this.sessQ > 0) {
+      this.paid = true;
+      this.menu?.destroy();
+      this.menu = undefined;
+      this.menuPos = null;
+      this.state = 'done';
+      this.complete({ quality: this.sessQ });
+      return;
+    }
+    super.exitToHub();
   }
 
   private showTally(): void {

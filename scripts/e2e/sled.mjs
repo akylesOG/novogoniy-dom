@@ -68,7 +68,10 @@ try {
   await g.wait(6000);
   await shot('4-result');
 
+  // Continue → back to the mode picker; ← on the picker → hub
   await g.tap(360, s.H / 2 + 190);
+  await g.page.waitForFunction(() => window.__sled?.state === 'menu' && window.__sled.menu?.tracks, null, { timeout: 90000 });
+  await g.eval(() => window.__game.scene.getScene('chore:sled').exitToHub());
   await g.waitForScene('hub', 90000);
   const save = await g.save();
   assert.equal(save.chores.sled.timesDone, 1, 'timesDone');
@@ -94,6 +97,17 @@ try {
     await g2.wait(2500);
     await g2.shot(`sled${tag}-7-track1-result`);
     console.log(`✓ track 1: got ${d.got}/${d.totalPick}, crashes ${d.crashes}, flakes ${sv.chores.sled.state.dh.flakes[0]}`);
+    // ← steps back: track result → track grid → mode picker → (pays once) result card → hub
+    const back2 = () => g2.eval(() => window.__game.scene.getScene('chore:sled').exitToHub());
+    await back2();
+    d = await poll(g2, (d) => d.mode === 'tracks' && d.state === 'select', 'track grid after ←');
+    await back2();
+    await g2.page.waitForFunction(() => window.__sled?.mode === 'normal' && window.__sled.state === 'menu', null, { timeout: 30000 });
+    const before = (await g2.save()).chores.sled?.timesDone ?? 0;
+    await back2();
+    await g2.page.waitForFunction(() => window.__game.scene.getScene('chore:sled').children.list.some((o) => o.depth === 3001 && o.alpha > 0.99), null, { timeout: 60000 });
+    assert.equal((await g2.save()).chores.sled.timesDone, before + 1, 'tracks session paid once on leaving');
+    console.log('✓ tracks: ← steps back to grid → picker → pays once');
 
     // ── «Бесконечная»: ride a bit, then 3 crashes → run over, best distance saved ──
     await g2.page.close();

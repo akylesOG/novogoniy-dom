@@ -1,6 +1,6 @@
 // Hub smoke test. Run: node scripts/e2e/hub.mjs
 // Opens the hub (debug=1 so the _example chore has a hotspot), taps it, returns via the back button,
-// plays the example to completion and checks the done badge + star pill, replays it, then opens Settings
+// plays the example to completion and checks the played-today ★ chip + star pill, replays it, then opens Settings
 // via ⚙ and comes back. Fails on any page error.
 // NOTE: headless software-GL can run at only a few fps under load and Phaser clamps delta, so game time
 // can crawl — all waits here poll for state with generous timeouts instead of fixed sleeps.
@@ -50,7 +50,11 @@ try {
   const texts = await g.eval(() => window.__game.scene.getScene('hub').children.list
     .filter((o) => o.type === 'Container').flatMap((c) => c.list).filter((o) => o.type === 'Text').map((t) => t.text));
   assert.ok(texts.some((t) => t.includes(String(save.stars))), `star pill shows ${save.stars}: ${texts.join('|')}`);
-  assert.ok(texts.includes('✓'), 'done-today badge shown');
+  assert.ok(!texts.includes('✓'), 'no "finished" ✓ on a replayable chore');
+  const chip = await g.eval(() => window.__game.scene.getScene('hub').children.list
+    .filter((o) => o.type === 'Container' && o.depth === 900)
+    .some((c) => c.list.some((o) => o.texture?.key === 'star') && c.list.some((o) => o.texture?.key === 'spark')));
+  assert.ok(chip, 'played-today chip with today\'s ★ and a play-again sparkle');
   await g.shot('hub-done-badge');
   console.log('✓ chore completed, badge shown, stars =', save.stars);
 
