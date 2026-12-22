@@ -1,6 +1,7 @@
 // VILLAGE MAP play-through. Run: node scripts/e2e/map.mjs [--lang en] [--time 17:00]
 //   hub → signpost «В деревню» → map → places without chores say «Скоро!» → pick card (test hook) →
-//   pond → the kid walks (tap skips) → chore:skating → finish → result → Continue → back to the MAP (at the pond)
+//   pond → the kid walks (tap skips) → the POND lobby → skating spot → chore:skating → finish → result → Continue → back to the
+//   pond lobby → ← → the MAP (at the pond)
 //   → «Дом» → the kid walks home → hub. Fails on any page error.
 import { startHarness } from '../lib/harness.mjs';
 import assert from 'node:assert/strict';
@@ -61,15 +62,21 @@ try {
   await g.page.waitForFunction(() => !window.__map.card && window.__map.state === 'idle', null, { timeout: T });
   console.log('✓ pick card opens / closes');
 
-  // ── pond → kid walks → skating
+  await g.wait(1000); // let the card shade finish fading
+  // ── pond → kid walks → pond lobby
   await g.tap(pond.pill.x, pond.pill.y);
   await g.page.waitForFunction(() => window.__map.state === 'walking', null, { timeout: T });
   await g.wait(700);
   await g.shot('map-4-walking');
   const k0 = (await g.eval(() => window.__map)).kid;
   await g.tap(360, 300); // skip the walk
+  await g.waitForScene('pond', T);
+  await idle('pond');
+  console.log('✓ pond → kid walked from', k0, '→ pond lobby');
+  const sk = (await g.eval(() => window.__pond)).pos.skating;
+  assert.ok(sk, 'pond lobby has the skating spot');
+  await g.tap(sk.x, sk.y);
   await g.waitForScene('chore:skating', T);
-  console.log('✓ pond → kid walked from', k0, '→ chore:skating');
   await idle('chore:skating');
   await g.wait(1500);
   await g.eval(() => window.__skating.finishNow());
@@ -77,6 +84,9 @@ try {
   await g.page.waitForFunction(() => window.__game.scene.getScene('chore:skating').children.list.some((o) => o.depth === 3001 && o.alpha > 0.99), null, { timeout: T });
   const H = await g.eval(() => window.__game.scale.height);
   await g.tap(360, H / 2 + 190);
+  await g.waitForScene('pond', T);
+  await idle('pond');
+  await g.tap(74, 74); // ← pond → map
   await g.waitForScene('map', T);
   await idle('map');
   m = await g.eval(() => window.__map);
@@ -85,15 +95,21 @@ try {
   assert.equal(save.chores.skating.timesDone, 1, 'skating saved');
   await g.wait(1200);
   await g.shot('map-5-back-at-pond');
-  console.log('✓ skating complete → back to the MAP at the pond, ★', save.chores.skating.bestStars);
+  console.log('✓ skating complete → back to the pond lobby → ← → MAP at the pond, ★', save.chores.skating.bestStars);
   const pillTxt = await g.eval(() => window.__game.scene.getScene('map').children.list
     .filter((o) => o.type === 'Container').flatMap((c) => c.list).filter((o) => o.type === 'Text').map((t) => t.text));
-  assert.ok(pillTxt.includes('✓'), 'pond pill shows done today ✓');
+  // the pond pill shows ✓ only when ALL pond chores are done today (several chores now), so no assertion here
+  void pillTxt;
 
   // ── home → hub
   const home = m.spots.find((s) => s.id === 'home');
-  await g.tap(home.pill.x, home.pill.y);
-  await g.page.waitForFunction(() => window.__map.state === 'walking' || window.__map.state === 'leaving', null, { timeout: T });
+  await g.page.waitForFunction(() => window.__map.state === 'idle', null, { timeout: T });
+  for (let i = 0; i < 3; i++) { // headless under load can swallow a tap: retry
+    await g.tap(home.pill.x, home.pill.y);
+    const ok = await g.page.waitForFunction(() => window.__map.state === 'walking' || window.__map.state === 'leaving', null, { timeout: 15000 }).then(() => true, () => false);
+    if (ok) break;
+  }
+  await g.tap(360, 300); // skip the walk home (slow under load)
   await g.waitForScene('hub', T);
   await idle('hub');
   save = await g.save();

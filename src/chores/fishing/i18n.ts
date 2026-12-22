@@ -1,0 +1,46 @@
+import type { Strings } from '../../core/i18n';
+
+const strings: Strings = {
+  ru: {
+    title: 'Рыбалка',
+    drill: 'Покрути пальцем по льду — просверлим лунку',
+    drop: 'Коснись лунки — забросим леску',
+    wait: 'Следи за поплавком…',
+    nibble: 'Тихо… просто пощипывает',
+    bite: 'Клюёт! Тяни!',
+    reel: 'Тяни вверх!',
+    early: 'Рано! Рыбка испугалась. Подожди ещё',
+    missed: 'Ушла! Ничего, подождём другую',
+    caught: 'Поймали: {name}!',
+    newTag: 'Новая!',
+    cheer: 'Вот это улов!',
+    book: 'Книга рыб',
+    'sp.perch': 'Окунь',
+    'sp.ruffe': 'Ёрш',
+    'sp.roach': 'Плотва',
+    'sp.pike': 'Щука',
+    'sp.gold': 'Золотая рыбка',
+  },
+  en: {
+    title: 'Ice fishing',
+    drill: 'Swirl a finger on the ice to drill a hole',
+    drop: 'Tap the hole to drop the line',
+    wait: 'Watch the float…',
+    nibble: 'Shh… just a nibble',
+    bite: 'A bite! Pull!',
+    reel: 'Swipe up to reel in!',
+    early: 'Too early! The fish got scared. Wait a bit',
+    missed: 'It got away! Never mind, we will wait for another',
+    caught: 'Caught: {name}!',
+    newTag: 'New!',
+    cheer: 'What a catch!',
+    book: 'Fish book',
+    'sp.perch': 'Perch',
+    'sp.ruffe': 'Ruffe',
+    'sp.roach': 'Roach',
+    'sp.pike': 'Pike',
+    'sp.gold': 'Golden fish',
+  },
+};
+
+export default strings;

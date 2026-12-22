@@ -2,7 +2,7 @@
 //   node scripts/e2e/skating.mjs [--lang en] [--time 22:00] [--variant first|eight|pair|night|hockey] [--tag -x] [--full]
 // Uses ?skateFast=1 (4 hoops, 3 stars, 1 puck goal) unless --full. Polls window.__skating and steers by holding the
 // "finger" on the next target (friend → hoops → twirl → stars / lanterns / puck), double-taps for the twirl,
-// waits for the result card, Continue → back to the village MAP, asserts the save.
+// waits for the result card, Continue → back to the POND lobby, asserts the save.
 import { startHarness } from '../lib/harness.mjs';
 import assert from 'node:assert/strict';
 
@@ -87,16 +87,16 @@ try {
   await g.wait(3000);
   await shot('5-result');
   await g.tap(360, s.H / 2 + 190);
-  await g.waitForScene('map', 90000);
+  await g.waitForScene('pond', 90000);
   const save = await g.save();
   assert.equal(save.chores.skating.timesDone, 1, 'timesDone');
   assert.ok(save.chores.skating.bestStars >= 1, 'stars ≥ 1');
   assert.equal(save.chores.skating.state.variant, s.variant, 'variant saved');
-  const m = await g.eval(() => window.__map);
-  assert.equal(m.at, 'pond', 'returned to the map at the pond');
+  const pd = await g.eval(() => window.__pond);
+  assert.ok(pd && pd.ready && pd.spots.includes('skating'), 'returned to the pond lobby');
   await g.wait(2500);
-  await shot('6-map');
-  console.log(`✓ skating (${s.variant}/${s.figure}): rating ${save.chores.skating.bestStars}★, quality ${s.quality}, back on the map at the pond`);
+  await shot('6-pond');
+  console.log(`✓ skating (${s.variant}/${s.figure}): rating ${save.chores.skating.bestStars}★, quality ${s.quality}, back in the pond lobby`);
 } finally {
   await h.close();
 }

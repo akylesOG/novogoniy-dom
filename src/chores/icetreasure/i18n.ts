@@ -1,0 +1,48 @@
+import type { Strings } from '../../core/i18n';
+
+const strings: Strings = {
+  ru: {
+    title: 'Сокровища во льду',
+    brush: 'Смахни снег пальцем — что-то блестит!',
+    polish: 'Потри иней кругами — лёд станет прозрачным',
+    chip: 'Тюкни по находке молоточком',
+    blurry: 'Ещё мутновато — потри иней кругами',
+    found: 'Нашли: {name}!',
+    newTag: 'Новое!',
+    cheer: 'Какие сокровища!',
+    collection: 'Коллекция',
+    'it.coin': 'Монетка',
+    'it.mitten': 'Красная варежка',
+    'it.car': 'Машинка',
+    'it.ornament': 'Ёлочный шар',
+    'it.bubble': 'Пузырь воздуха',
+    'it.leaf': 'Листик',
+    'it.fish': 'Рыбка',
+    'it.key': 'Ключик',
+    'it.cookie': 'Печенье-звёздочка',
+    'it.amber': 'Янтарная подвеска',
+  },
+  en: {
+    title: 'Ice treasures',
+    brush: 'Brush the snow away with a finger. Something glints!',
+    polish: 'Rub the frost in circles to make the ice clear',
+    chip: 'Tap the find to chip it free with the hammer',
+    blurry: 'Still a bit blurry. Polish the frost in circles',
+    found: 'Found: {name}!',
+    newTag: 'New!',
+    cheer: 'What treasures!',
+    collection: 'Collection',
+    'it.coin': 'Coin',
+    'it.mitten': 'Red mitten',
+    'it.car': 'Toy car',
+    'it.ornament': 'Glass ornament',
+    'it.bubble': 'Air bubble',
+    'it.leaf': 'Leaf',
+    'it.fish': 'Little fish',
+    'it.key': 'Key',
+    'it.cookie': 'Star cookie',
+    'it.amber': 'Amber pendant',
+  },
+};
+
+export default strings;

@@ -309,7 +309,8 @@ export default class MapScene extends Phaser.Scene {
     const list = choresAt(id);
     if (list.length === 0) { this.soon(id); return; }
     audio.play('tap');
-    if (list.length === 1) this.walkTo(id, choreKey(list[0].id));
+    if (id === 'pond') this.walkTo(id, 'pond'); // the pond is its own lobby scene
+    else if (list.length === 1) this.walkTo(id, choreKey(list[0].id));
     else this.openCard(id, list);
   }
 
