@@ -1,5 +1,4 @@
 import type { ChoreDef, HubAssets } from '../../core/registry';
-import { defaultStars } from '../../core/stars';
 import { hubRect } from '../../scenes/hub/layout';
 import TableScene from './Scene';
 import strings from './i18n';
@@ -12,7 +11,8 @@ const def: ChoreDef = {
   icon: '🍽',
   scene: TableScene,
   strings,
-  stars: (r) => defaultStars(r, 90),
+  // the doorbell clock is already part of the quality (see README)
+  stars: (r) => (r.quality >= 0.82 ? 3 : r.quality >= 0.58 ? 2 : 1),
   resets: 'daily',
   order: 13,
   // white tablecloth + candles + champagne laid over the kitchen table (its top is ~40 units above the rect center)

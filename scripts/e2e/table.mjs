@@ -1,117 +1,134 @@
 // Scripted play-through of the festive table chore. Run: node scripts/e2e/table.mjs
-// Run 1: no dishes cooked today (dashed outlines). Run 2: save seeded with olivier/shuba/mandarins done today.
+// One part only: `node scripts/e2e/table.mjs first` or `… big`.
+// Run 1: first play (6 seats, nothing cooked, every wish granted). Run 2: third play (8 seats, real dishes, sloppy on purpose, bell rings early).
 import { startHarness } from '../lib/harness.mjs';
 import assert from 'node:assert/strict';
 
-// Other agents edit files while we run → Vite HMR would full-reload the page mid-test. Stub the HMR client.
-const HMR_STUB = 'export const createHotContext=()=>({accept(){},dispose(){},prune(){},invalidate(){},on(){},off(){},send(){},data:{}});export const updateStyle=()=>{};export const removeStyle=()=>{};export const injectQuery=(u)=>u;';
-async function noHmr(g, scene) {
-  await g.page.route('**/@vite/client', (r) => r.fulfill({ contentType: 'application/javascript', body: HMR_STUB }));
-  await g.page.reload();
-  await g.page.waitForFunction((k) => window.__sceneReady === k, scene, { timeout: 30000 });
-  await g.wait(500);
-}
-
 const today = () => { const d = new Date(); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
 
-async function play(g, tag, expectDishes) {
+async function play(g, tag, { seats, sloppy }) {
   const info = () => g.eval(() => JSON.parse(JSON.stringify(window.__table)));
-  const waitStep = async (s, timeout = 90000) => { await g.page.waitForFunction((k) => window.__tableStep === k, s, { timeout }); await g.wait(150); };
-  const css = async (x, y) => g.eval(([gx, gy]) => { const c = window.__game.canvas.getBoundingClientRect(); const s = c.width / window.__game.scale.width; return [c.left + gx * s, c.top + gy * s]; }, [x, y]);
+  const waitStep = async (...s) => { await g.page.waitForFunction((k) => k.includes(window.__tableStep), s, { timeout: 150000 }); await g.wait(320); return info(); };
+  const put = async (it) => { await g.drag([[it.x, it.y], [it.to.x, it.to.y + 30]], 8, 3); await g.wait(120); };
 
-  let shotN = 0;
-  await waitStep('place');
+  let d = await waitStep('extend');
   await g.shot(`table-${tag}-1-start`);
-  for (let batch = 0; batch < 8; batch++) {
-    await g.page.waitForFunction(() => window.__tableStep !== 'busy', null, { timeout: 90000 });
-    await g.wait(200);
-    const d = await info();
-    if (d.step !== 'place') break;
-    for (const it of d.items) {
-      const gh = (await info()).ghosts.find((q) => q.kind === it.kind && !q.taken && !q.missing);
-      assert.ok(gh, 'ghost for ' + it.kind);
-      await g.drag([[it.x, it.y], [(it.x + gh.x) / 2, (it.y + gh.y) / 2 + 30], [gh.x, gh.y + 30]], 16, 8);
-      await g.wait(250);
-    }
+  await g.drag([[360, d.edge + 10], [360, d.edge + d.pull + 60]], 16, 14);
+  d = await waitStep('chairs');
+  assert.equal(d.seats.length, seats);
+  if (tag === 'first') { // wrong chair → comes back with a hint
+    await put({ ...d.items[1], to: d.items[0].to });
+    assert.equal((await info()).slips, 1);
     await g.wait(300);
-    await g.shot(`table-${tag}-2-batch${++shotN}`);
   }
-  await waitStep('candles');
-  let d = await info();
-  assert.equal(d.dishes.length, expectDishes);
-  for (const c of d.candles) { await g.tap(c.x, c.y); await g.wait(300); }
-  await waitStep('pour');
-  await g.shot(`table-${tag}-3-candles-lit`);
-  d = await info();
-  for (let i = 0; i < d.glasses.length; i++) {
-    const gl = d.glasses[i];
-    const [px, py] = await css(gl.x, gl.y - 20);
-    await g.page.mouse.move(px, py);
-    await g.page.mouse.down();
-    // glass 0: release in the sweet spot; glass 1 in run "plain": keep holding → foam spills over (cute, small quality loss)
-    const spill = tag === 'plain' && i === 1;
-    if (i === 0) {
-      await g.page.waitForFunction((k) => window.__table.glasses[k].level >= 0.12, i, { timeout: 60000, polling: 30 });
-      await g.shot(`table-${tag}-4-pouring`);
+  for (const it of d.items) await put(it);
+  d = await waitStep('seats');
+  await g.shot(`table-${tag}-2-seats`);
+
+  for (let n = 0; n < seats; n++) {
+    d = await waitStep('seats');
+    const s = d.seats.find((q) => !q.set);
+    await g.tap(s.x, s.y);
+    d = await waitStep('place');
+    if (s.left && !sloppy) { // left-handed guest: mirror the place
+      const b = await g.eval(() => window.__game.scale.height);
+      const sc = d.items.find((i) => i.kind === 'fork');
+      await put({ ...sc, to: { x: 720 - sc.to.x, y: sc.to.y } });
+      assert.ok((await info()).seats[d.current].mirror, 'mirrored ' + b);
+      d = await info();
     }
-    await g.page.waitForFunction(([k, sp]) => { const q = window.__table.glasses[k]; return sp ? q.over : q.level >= 0.5; }, [i, spill], { timeout: 60000, polling: 20 });
-    await g.page.mouse.up();
-    await g.wait(400);
+    if (tag === 'first' && n === 1) {
+      const w = d.items.find((i) => i.kind === 'knife'), f = d.items.find((i) => i.at === 'fork') ?? d.items.find((i) => i.kind === 'fork');
+      const before = d.slips;
+      await put({ ...w, to: { x: f.at ? f.x : f.to.x, y: f.to.y } }); // knife on the fork side → refused
+      assert.equal((await info()).slips, before + 1);
+      await g.wait(300);
+    }
+    for (const it of d.items.filter((i) => i.at === null && (sloppy && n % 3 === 0 ? !i.want || !d.items.some((o) => o !== i && !o.want && o.to.x === i.to.x) : i.want))) await put(it);
+    d = await info();
+    const kn = d.items.find((i) => i.kind === 'knife');
+    if (kn.flip && !sloppy) { await g.tap(kn.x, kn.y + 40); await g.wait(150); assert.equal((await info()).items.find((i) => i.kind === 'knife').flip, false); }
+    if (n < 2) await g.shot(`table-${tag}-3-place${n}`);
+    assert.ok(d.ready, `seat ${n} ${s.id} ready`);
+    await g.tap(d.ready.x, d.ready.y);
+    d = await waitStep('fold');
+    if (s.fold && !sloppy) { const b = d.foldBtns.find((q) => q.f === s.fold); await g.tap(b.x, b.y); d = await info(); }
+    if (n < 3 && tag === 'first') await g.shot(`table-${tag}-4-fold-${d.foldType}`);
+    for (const m of d.moves) {
+      const L = 140, { x, y } = d.center;
+      await g.drag([[x - m.x * L, y - m.y * L], [x + m.x * L, y + m.y * L]], 8, 5);
+    }
   }
-  await waitStep('final');
-  await g.wait(1800);
-  await g.shot(`table-${tag}-5-final`);
-  await waitStep('done');
-  await g.wait(3000);
-  await g.shot(`table-${tag}-6-result`);
-  await toHub(g);
-  await g.wait(1200);
-  await g.shot(`table-${tag}-7-hub`);
-  return info();
-}
-
-async function toHub(g) {
-  // the result card appears after a short delay; under heavy load keep tapping "Continue" until the hub is up
-  const H = await g.eval(() => window.__game.scale.height);
-  for (let i = 0; i < 30; i++) {
-    if (await g.eval(() => window.__sceneReady === 'hub')) return;
-    await g.tap(360, H / 2 + 190);
-    await g.wait(1500);
+  d = await waitStep('dishes');
+  assert.ok(d.solvable, 'dish puzzle is solvable');
+  assert.equal(d.items.length, 9);
+  if (sloppy) { // everything in reading order; the fish goes to the cat
+    const all = d.items.map((i) => i.to);
+    d.items.forEach((it, i) => { it.to = all[i]; });
   }
+  for (const it of d.items) await put(it);
+  await g.wait(300);
+  d = await info();
+  if (!sloppy) assert.ok(d.judge.balanced && d.judge.catOk && d.judge.near.every(Boolean), JSON.stringify(d.judge));
+  await g.shot(`table-${tag}-5-dishes`);
+  await g.tap(d.ready.x, d.ready.y);
+  d = await waitStep('candles');
+  for (const c of d.candles) { await g.tap(c.x, c.y); await g.wait(120); }
+  await waitStep('pour');
+  const [px, py] = await g.eval(() => { const c = window.__game.canvas.getBoundingClientRect(); return [c.left + c.width / 2, c.top + c.height * 0.56]; });
+  await g.page.mouse.move(px, py);
+  await g.page.mouse.down();
+  await g.page.waitForFunction(() => { const q = JSON.parse(JSON.stringify(window.__table)).glass; return q.level >= 0.58 || q.done; }, null, { timeout: 150000, polling: 30 });
+  await g.shot(`table-${tag}-6-toast`);
+  await g.page.mouse.up();
+  await waitStep('arrive');
+  await g.page.waitForFunction(() => JSON.parse(JSON.stringify(window.__table)).happy >= 1, null, { timeout: 150000 });
+  await g.wait(250);
+  await g.shot(`table-${tag}-7-guests`);
+  d = await waitStep('done');
+  await g.wait(2600);
+  await g.shot(`table-${tag}-8-result`);
+  const Hh = await g.eval(() => window.__game.scale.height);
+  for (let i = 0; i < 30 && !(await g.eval(() => window.__sceneReady === 'hub')); i++) { await g.tap(360, Hh / 2 + 190); await g.wait(1200); }
   await g.waitForScene('hub', 30000);
+  return d;
 }
 
+const only = process.argv[2];
+let save;
 const h = await startHarness();
 try {
-  // ── run 1: nothing cooked yet
-  const g = await h.open('chore:table', { time: '22:00', lang: 'ru' });
-  await noHmr(g, 'chore:table');
-  const d1 = await play(g, 'plain', 0);
-  let save = await g.save();
+  if (only !== 'big') {
+  const g = await h.open('chore:table', { time: '22:00', lang: 'ru', tableTime: '3000', tableFast: '1' });
+  const d1 = await play(g, 'first', { seats: 6 });
+  save = await g.save();
+  assert.equal(d1.happy, 6);
   assert.equal(save.chores.table.timesDone, 1);
-  assert.ok(save.stars >= 1);
-  console.log('✓ table (no dishes): stars =', save.stars, 'state =', JSON.stringify(save.chores.table.state), 'misdrops', d1.misdrops);
+  assert.equal(save.chores.table.bestStars, 3);
+  assert.deepEqual(save.chores.table.state.dishes, []);
+  console.log('✓ table (first play): stars', save.chores.table.bestStars, 'slips', d1.slips, 'seconds left', Math.round(d1.left));
+  }
 
-  // ── run 2: seed olivier / shuba / mandarins as done today, reload WITHOUT reset
-  const g2 = await h.open('chore:table', { time: '12:00', lang: 'en' });
-  await g2.page.route('**/@vite/client', (r) => r.fulfill({ contentType: 'application/javascript', body: HMR_STUB }));
-  await g2.eval((day) => {
-    const s = JSON.parse(localStorage.getItem('cozy-ny.save') || '{"version":1}');
-    s.chores = s.chores || {};
-    for (const id of ['olivier', 'shuba', 'mandarins']) s.chores[id] = { bestStars: 2, timesDone: 1, doneOnDay: day };
+  if (only !== 'first') {
+  // third play with an OLD-format table state + today's dishes
+  const g = await h.open('chore:table', { time: '12:00' }); // only to seed the save
+  await g.eval((day) => {
+    const s = JSON.parse(localStorage.getItem('cozy-ny.save'));
+    for (const id of ['olivier', 'shuba', 'mandarins', 'pelmeni', 'pryaniki']) s.chores[id] = { bestStars: 2, timesDone: 1, doneOnDay: day };
+    s.chores.pryaniki.state = { day, cookies: [{ s: 'star', b: 90, i: [], sp: [], d: [], f: 0 }, { s: 'fir', b: 90, i: [], sp: [], d: [], f: 2 }, { s: 'house', b: 90, i: [], sp: [], d: [], f: 1 }] };
+    s.chores.table = { bestStars: 2, timesDone: 2, doneOnDay: '2025-12-30', state: { servedOn: '2025-12-30', dishes: ['olivier'] } };
     localStorage.setItem('cozy-ny.save', JSON.stringify(s));
   }, today());
-  const url = new URL(g2.page.url());
-  url.searchParams.set('reset', '0');
-  await g2.page.goto(url.toString());
-  await g2.page.waitForFunction(() => window.__sceneReady === 'chore:table', null, { timeout: 30000 });
-  await g2.wait(500);
-  const d2 = await play(g2, 'dishes', 3);
+  await g.page.close();
+  const g2 = await h.open('chore:table', { time: '12:00', lang: 'en', reset: '0', tableFast: '1', tableTime: '5' });
+  const d2 = await play(g2, 'big', { seats: 8, sloppy: true });
   save = await g2.save();
-  assert.equal(save.chores.table.timesDone, 1);
-  assert.ok(save.stars >= 1);
-  assert.deepEqual(save.chores.table.state.dishes, ['olivier', 'shuba', 'mandarins']);
-  console.log('✓ table (all dishes): stars =', save.stars, 'state =', JSON.stringify(save.chores.table.state), 'misdrops', d2.misdrops);
+  assert.equal(d2.run, 2);
+  assert.ok(d2.happy < 8 && d2.left < 0);
+  assert.equal(save.chores.table.timesDone, 3);
+  assert.deepEqual(save.chores.table.state.dishes, ['olivier', 'shuba', 'pelmeni', 'mandarins', 'pryaniki']);
+  console.log('✓ table (8 seats, sloppy): stars', save.chores.table.dayStars, 'happy', d2.happy, 'of 8');
+  }
 } finally {
   await h.close();
 }
