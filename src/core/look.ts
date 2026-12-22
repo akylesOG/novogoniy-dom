@@ -380,9 +380,26 @@ export const GRAIN_DEPTH = 1990;
  * Cinematic post for a scene's main camera: vignette + warm/cool grade + paper grain (TileSprite just under the UI).
  * Call once at the end of create(). Everything is destroyed with the scene.
  */
+/**
+ * Phaser 4 quirk: with a filter on the camera, a Container left at its default SKIP_CHECK blend mode can wipe what was
+ * drawn before it (sled scene went blank). Give every container in the scene, now and later, an explicit NORMAL blend.
+ */
+function fixContainerBlend(scene: Phaser.Scene): void {
+  const fix = (go: Phaser.GameObjects.GameObject) => {
+    if (go instanceof Phaser.GameObjects.Container) {
+      if (go.blendMode === Phaser.BlendModes.SKIP_CHECK) go.setBlendMode(Phaser.BlendModes.NORMAL);
+      go.list.forEach(fix);
+    }
+  };
+  scene.children.list.forEach(fix);
+  scene.events.on(Phaser.Scenes.Events.ADDED_TO_SCENE, fix);
+  scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => scene.events.off(Phaser.Scenes.Events.ADDED_TO_SCENE, fix));
+}
+
 export function applyCinematicLook(scene: Phaser.Scene, o: LookOpts = {}): { grain?: Phaser.GameObjects.TileSprite } {
   // ?look=0 → skip the camera/overlay look (A/B for perf and screenshots)
   if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('look') === '0') return {};
+  fixContainerBlend(scene);
   const ph = o.phase ?? clockPhase();
   const G = GRADE[ph];
   const cam = scene.cameras.main;

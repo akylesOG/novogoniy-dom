@@ -25,8 +25,8 @@ const NCOOK = 3;
 const SHEET = { rx: 250, ry: 172 };
 /** Cutter radius on the board (board-local units). Cutter textures are drawn at R = 72. */
 const CR = 72;
-/** Icing is piped 34 units above the finger so the line isn't hidden under it. */
-const TIP = 34;
+/** Icing is piped 56 units above the finger so the line isn't hidden under it. */
+const TIP = 56;
 const SPOTS: [number, number][] = [[-158, 10], [0, -10], [158, 10]];
 /** Max numbers stored per cookie (keeps the save small). */
 const MAX_NUMS = 1500;
@@ -518,9 +518,11 @@ export default class PryanikiScene extends ChoreScene {
 
     let idx = 0;
     let cur: Cookie = { s: this.cuts[0].id, b: bakeLevel, i: [], sp: [], d: [] };
-    const history: ('i' | 'sp' | 'd')[] = [];
+    const history: ('i' | 'sp' | 'd' | 'f')[] = [];
     let dirty = true;
     let tool: Tool = { kind: 'icing', color: 0 };
+    let fillArmed = false;
+    const fillPrev: (number | undefined)[] = [];
     const size = () => cur.i.reduce((a, s) => a + s.length, 0) + cur.sp.length + cur.d.length;
     const repaint = () => {
       if (!ct) return;
@@ -536,17 +538,25 @@ export default class PryanikiScene extends ChoreScene {
       ...colors.map((c) => ({ id: `icing${c}`, tool: { kind: 'icing', color: c } as Tool, icon: `pryaniki.bag.${c}`, scale: 0.44 })),
       { id: 'spr', tool: { kind: 'spr' }, icon: 'pryaniki.sprJar', scale: 0.62 },
       { id: 'drg', tool: { kind: 'drg' }, icon: 'pryaniki.drgDish', scale: 0.62 },
+      { id: 'fill', icon: '', scale: 1 },
       { id: 'undo', icon: '', scale: 1 },
     ];
-    const n = toolDefs.length, gap = Math.min(110, 640 / n);
+    const n = toolDefs.length, gap = Math.min(110, 680 / n), BR = Math.min(42, gap / 2 - 3);
     const ring = this.add.graphics().setDepth(41);
     const btns = toolDefs.map((t, i) => {
       const x = W / 2 + (i - (n - 1) / 2) * gap;
       const g = this.add.graphics().setDepth(40);
-      g.fillStyle(0x5e3b27, 0.25).fillCircle(x, toolsY + 4, 42);
-      g.fillStyle(FOCAL.cream, 1).fillCircle(x, toolsY, 42);
+      g.fillStyle(0x5e3b27, 0.25).fillCircle(x, toolsY + 4, BR);
+      g.fillStyle(FOCAL.cream, 1).fillCircle(x, toolsY, BR);
       const objs: Phaser.GameObjects.GameObject[] = [g];
-      if (t.icon) objs.push(this.add.image(x, toolsY, t.icon).setScale(t.scale).setDepth(42));
+      if (t.id === 'fill') {
+        // paint bucket: tilted tub with a handle and a drip
+        g.lineStyle(4, 0x8a5a3c, 1).beginPath().arc(x, toolsY - 6, 15, Math.PI * 1.1, Math.PI * 1.9).strokePath();
+        g.fillStyle(0x8a5a3c, 1).fillRoundedRect(x - 17, toolsY - 8, 34, 26, 5);
+        g.fillStyle(0xe0505a, 1).fillEllipse(x, toolsY - 8, 34, 9);
+        g.fillStyle(0xe0505a, 1).fillCircle(x + 20, toolsY + 14, 4);
+        objs.push(this.add.text(x, toolsY + BR + 12, this.tt('fill'), { fontFamily: 'Nunito, sans-serif', fontSize: '20px', fontStyle: 'bold', color: '#fff6e6', stroke: '#5e3b27', strokeThickness: 4 }).setOrigin(0.5).setDepth(42));
+      } else if (t.icon) objs.push(this.add.image(x, toolsY, t.icon).setScale(t.scale).setDepth(42));
       else objs.push(this.add.text(x, toolsY, '↶', { fontFamily: 'Nunito, sans-serif', fontSize: '44px', fontStyle: 'bold', color: '#8a5a3c' }).setOrigin(0.5).setDepth(42));
       if (t.id.startsWith('icing') && t.id !== 'icing0' && this.runNo === COLOR_ICING_RUN && t.id === 'icing1') {
         objs.push(newTag(this, x + 34, toolsY - 44, this.tt('newTag')));
@@ -556,7 +566,9 @@ export default class PryanikiScene extends ChoreScene {
     const selectRing = () => {
       const b = btns.find((q) => q.tool && JSON.stringify(q.tool) === JSON.stringify(tool));
       ring.clear();
-      if (b) ring.lineStyle(5, FOCAL.gold, 1).strokeCircle(b.x, toolsY, 46);
+      if (b) ring.lineStyle(5, FOCAL.gold, 1).strokeCircle(b.x, toolsY, BR + 4);
+      const f = btns.find((q) => q.id === 'fill');
+      if (f && fillArmed) ring.lineStyle(5, FOCAL.gold, 1).strokeCircle(f.x, toolsY, BR + 4);
     };
     selectRing();
 
@@ -565,7 +577,7 @@ export default class PryanikiScene extends ChoreScene {
       this.info = {
         cookie: idx, total: NCOOK, cx, cy, R, tipOff: TIP, shape: cur.s,
         tools: btns.map((b) => ({ id: b.id, x: b.x, y: toolsY })), nextX: nextBtn.x, nextY: nextBtn.y,
-        items: { i: cur.i.length, sp: cur.sp.length / 3, d: cur.d.length / 2 },
+        items: { f: cur.f ?? -1, i: cur.i.length, sp: cur.sp.length / 3, d: cur.d.length / 2 },
       };
     };
     const intro = () => { this.say('decorate', { n: idx + 1, total: NCOOK }); publish(); };
@@ -575,6 +587,8 @@ export default class PryanikiScene extends ChoreScene {
 
     const norm = (x: number, y: number): P => [(x - cx) / R, (y - cy) / R];
     const isIn = (p: P) => inside(cur.s, p[0] * 0.97, p[1] * 0.97);
+    // icing may overshoot the edge a bit (it is clipped to the cookie when painted)
+    const nearIn = (p: P) => inside(cur.s, p[0] * 0.88, p[1] * 0.88);
 
     // drawing
     let stroke: number[] | null = null;
@@ -595,7 +609,7 @@ export default class PryanikiScene extends ChoreScene {
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
       if (this.step !== 5 || this.busy) return;
       downAt = { x: p.x, y: p.y }; moved = 0;
-      const b = btns.find((q) => Math.hypot(q.x - p.x, toolsY - p.y) < 48);
+      const b = btns.find((q) => Math.abs(q.x - p.x) < gap / 2 && Math.abs(toolsY - p.y) < 58);
       if (b) {
         downAt = null;
         this.sfx('tap');
@@ -605,22 +619,34 @@ export default class PryanikiScene extends ChoreScene {
           if (last === 'i') cur.i.pop();
           else if (last === 'sp') cur.sp.splice(-15);
           else if (last === 'd') cur.d.splice(-2);
+          else if (last === 'f') cur.f = fillPrev.pop();
           if (last) { this.sfx('peel', { volume: 0.4 }); dirty = true; publish(); }
           return;
         }
-        if (b.tool) { tool = b.tool; selectRing(); if (tool.kind === 'icing') bag.setTexture(`pryaniki.bag.${tool.color}`); }
+        if (b.id === 'fill') {
+          fillArmed = !fillArmed;
+          if (fillArmed && tool.kind !== 'icing') tool = { kind: 'icing', color: 0 };
+          if (fillArmed) this.say('fillHint');
+          selectRing(); return;
+        }
+        if (b.tool) {
+          tool = b.tool;
+          if (tool.kind !== 'icing') fillArmed = false;
+          selectRing(); if (tool.kind === 'icing') bag.setTexture(`pryaniki.bag.${tool.color}`);
+        }
         return;
       }
+      if (fillArmed) return; // fill happens on release (a tap on the cookie)
       if (tool.kind !== 'icing') return;
       const tip = { x: p.x, y: p.y - TIP };
-      if (Math.hypot(tip.x - cx, tip.y - cy) > R * 1.15) return;
+      if (Math.hypot(tip.x - cx, tip.y - cy) > R * 1.3) return;
       bag.setPosition(tip.x, tip.y).setVisible(true).setScale(0.9);
       if (size() > MAX_NUMS) return;
       stroke = [tool.color];
       cur.i.push(stroke); history.push('i');
       raw = [];
       const q = norm(tip.x, tip.y);
-      if (isIn(q)) raw.push(q);
+      if (nearIn(q)) raw.push(q);
       stroke.length = 1;
       for (const [x, y] of raw) stroke.push(enc(x), enc(y));
       dirty = true;
@@ -632,7 +658,7 @@ export default class PryanikiScene extends ChoreScene {
       const tip = { x: p.x, y: p.y - TIP };
       bag.setPosition(tip.x, tip.y);
       const q = norm(tip.x, tip.y);
-      if (!isIn(q)) {
+      if (!nearIn(q)) {
         if (raw.length) { // leave the cookie: finish this stroke, a new one starts when the tip comes back
           const color = stroke[0];
           endStroke();
@@ -642,6 +668,13 @@ export default class PryanikiScene extends ChoreScene {
       }
       const l = raw[raw.length - 1];
       if (l && Math.hypot(q[0] - l[0], q[1] - l[1]) < 0.02) return;
+      if (l) { // fill in fast swipes so there are no gaps
+        const dist = Math.hypot(q[0] - l[0], q[1] - l[1]), steps = Math.floor(dist / 0.05);
+        for (let k = 1; k <= steps; k++) {
+          const t = k / (steps + 1);
+          raw.push([l[0] + (q[0] - l[0]) * t, l[1] + (q[1] - l[1]) * t]);
+        }
+      }
       raw.push(q);
       stroke.push(enc(q[0]), enc(q[1]));
       dirty = true;
@@ -654,6 +687,17 @@ export default class PryanikiScene extends ChoreScene {
       const tap = moved < 10;
       downAt = null;
       bag.setVisible(false);
+      if (fillArmed && tap && tool.kind === 'icing') {
+        const q = norm(p.x, p.y);
+        if (!nearIn(q)) { if (Math.hypot(q[0], q[1]) < 1.4) this.juice.wobble(cookieImg, 3); return; }
+        fillPrev.push(cur.f); history.push('f');
+        cur.f = tool.color;
+        fillArmed = false; selectRing();
+        this.sfx('squish', { volume: 0.5, pitch: 0.9 });
+        this.juice.sparkle(p.x, p.y, 0xffffff, 6);
+        dirty = true; publish();
+        return;
+      }
       if (tool.kind === 'icing') {
         if (stroke) {
           if (tap && raw.length) { stroke.length = 1; stroke.push(enc(raw[0][0]), enc(raw[0][1])); raw = []; this.sfx('squish', { volume: 0.35, pitch: 1.6 }); }
@@ -748,7 +792,7 @@ export default class PryanikiScene extends ChoreScene {
     const p = this.bake;
     const qBake = p >= 0.78 && p <= 1.05 ? 1 : p < 0.78 ? 0.8 : 0.85;
     const qCare = Phaser.Math.Clamp(1 - 0.08 * this.wrongs, 0.5, 1);
-    const qDeco = this.cookies.filter((c) => c.i.length + c.sp.length + c.d.length > 0).length / NCOOK;
+    const qDeco = this.cookies.filter((c) => c.f !== undefined || c.i.length + c.sp.length + c.d.length > 0).length / NCOOK;
     const q = 0.45 * qBake + 0.3 * qCare + 0.25 * qDeco;
     this.info = { ...this.info, qBake, qCare, qDeco, quality: q };
     return q;

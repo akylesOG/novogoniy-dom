@@ -295,7 +295,9 @@ export default class SledScene extends ChoreScene {
     const focal = lerpColor(0xffffff, this.ext, 0.7);
     this.shadow = this.add.image(0, 0, 'dot').setTint(this.pal.groove).setAlpha(0).setDisplaySize(150, 18);
     this.world.add(this.shadow);
-    this.rig = this.add.container(0, 0);
+    // explicit NORMAL blend: a blend-less nested Container inside the filtered (ColorMatrix) camera makes Phaser 4 clone the
+    // drawing context mid-frame and the whole scene behind it renders blank/dark (the "sled goes blank" bug)
+    this.rig = this.add.container(0, 0).setBlendMode(Phaser.BlendModes.NORMAL);
     const sled = this.add.image(0, 0, 'sled.sled').setOrigin(PROP.sled.ox, PROP.sled.oy).setScale(1 / RES).setTint(focal);
     // rider pivots at the seat on the slats
     this.riderC = this.add.container(-12, -30);
@@ -357,7 +359,7 @@ export default class SledScene extends ChoreScene {
 
   private buildHud(): void {
     const x = this.rows.right - 104, y = this.rows.top + 38;
-    const c = this.add.container(x, y).setDepth(2000);
+    const c = this.add.container(x, y).setDepth(2000).setBlendMode(Phaser.BlendModes.NORMAL);
     const g = this.add.graphics();
     g.fillStyle(FOCAL.ink, 0.55);
     g.fillRoundedRect(-104, -38, 208, 76, 38);
@@ -598,6 +600,7 @@ export default class SledScene extends ChoreScene {
     this.riderC.setVisible(false);
     const scale = 0.42;
     const kid = createKid(this, rd.x - 12, rd.y - 30, { scale });
+    kid.setBlendMode(Phaser.BlendModes.NORMAL); // see buildRig
     this.world.add(kid);
     const tx = rd.x + 115;
     this.sfx('whoosh', { volume: 0.15, pitch: 1.3 });
@@ -621,7 +624,7 @@ export default class SledScene extends ChoreScene {
 
   private showTally(): void {
     const y = H / 2 - 300;
-    const c = this.add.container(W / 2, y).setDepth(3002).setAlpha(0);
+    const c = this.add.container(W / 2, y).setDepth(3002).setAlpha(0).setBlendMode(Phaser.BlendModes.NORMAL);
     const txt = this.add.text(22, 1, this.tt('tally', { got: this.got, total: this.route.stars.length }), {
       fontFamily: FONT_UI, fontSize: '32px', color: hex(FOCAL.snow), fontStyle: 'bold',
     }).setOrigin(0.5);

@@ -85,7 +85,7 @@ export const SPRINKLE = [0xe0505a, 0xf2c14e, 0x52ad6a, 0x5b8fe0, 0xf6a6c0, 0xfff
  *   s  shape, b  bake level ×100, i  icing strokes [colour, x0, y0, x1, y1, …] (one point = a dot),
  *   sp sprinkles [x, y, colour, …], d  silver dragées [x, y, …]
  */
-export interface Cookie { s: ShapeId; b: number; i: number[][]; sp: number[]; d: number[] }
+export interface Cookie { s: ShapeId; b: number; i: number[][]; sp: number[]; d: number[]; /** full-cookie icing fill: colour index */ f?: number }
 
 export const enc = (v: number) => Math.round(Math.max(-1, Math.min(1, v)) * 100 + 100);
 export const dec = (v: number) => (v - 100) / 100;

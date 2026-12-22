@@ -9,7 +9,7 @@ import { EASE, FOCAL, FONT_TITLE, FONT_UI, H, W, hex, lerpColor } from '../../co
 import { pill, type Pill } from '../../core/ui';
 import { createKid, preloadKid, type Kid } from '../../kid';
 import { addBackdrop, addGroundSnow } from '../../world';
-import { drawBeads, drawTinsel, paintSmall as paintTreeSmall, paintTexture, paintTree, strandPts } from '../tree/art';
+import { drawBeads, drawTinsel, paintSmall as paintTreeSmall, paintTexture, paintTree, strandPts, TREE_RES } from '../tree/art';
 import { fromNorm, lightRows, silhouette, type Box } from '../tree/geom';
 import { FREE_ORNAMENTS, DEFAULT_TOPPER, itemFor } from '../tree/items';
 import * as art from './art';
@@ -221,7 +221,7 @@ export default class FinaleScene extends ChoreScene {
     const R = paintTree(this, tk, box, bottom + 110);
     this.add.image(box.x0 + w / 2, box.y0 + h * 0.55, 'glow').setScale(w / 46, h / 44).setTint(0xffb860)
       .setAlpha(0.35).setBlendMode(Phaser.BlendModes.ADD).setDepth(D.treeGlow);
-    this.add.image(R.x, R.y, tk).setOrigin(0, 0).setScale(1 / 1.5).setDepth(D.tree).setTint(0xd8d2d6);
+    this.add.image(R.x, R.y, tk).setOrigin(0, 0).setScale(1 / TREE_RES).setDepth(D.tree).setTint(0xd8d2d6);
     paintTreeSmall(this);
 
     const t = store.get().tree;

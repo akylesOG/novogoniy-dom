@@ -60,16 +60,36 @@ export function paintDeco(c: Ctx, ck: Cookie, cx: number, cy: number, R: number)
       if (s.length < 3) continue;
       c.strokeStyle = col(ci); c.fillStyle = col(ci);
       if (s.length <= 4) { ell(c, X(s[1]) + dx, Y(s[2]) + dy, w * 0.75, w * 0.75); c.fill(); continue; }
+      // smoothed line: quadratic curves through segment midpoints
       c.beginPath(); c.moveTo(X(s[1]) + dx, Y(s[2]) + dy);
-      for (let i = 3; i + 1 < s.length; i += 2) c.lineTo(X(s[i]) + dx, Y(s[i + 1]) + dy);
+      let i = 3;
+      for (; i + 3 < s.length; i += 2) {
+        const mx = (X(s[i]) + X(s[i + 2])) / 2 + dx, my = (Y(s[i + 1]) + Y(s[i + 3])) / 2 + dy;
+        c.quadraticCurveTo(X(s[i]) + dx, Y(s[i + 1]) + dy, mx, my);
+      }
+      c.lineTo(X(s[s.length - 2]) + dx, Y(s[s.length - 1]) + dy);
       c.lineWidth = w; c.stroke();
     }
   };
-  const w = 9 * k;
-  strokes(0, 2.2 * k, w + 1.5 * k, (ci) => rgba(darker(ICING[ci] ?? ICING[0], 0.35), 0.45));
+  const w = 15 * k;
+  // everything icing is clipped to the cookie silhouette: going over the edge is harmless
+  c.save();
+  shapePath(c, ck.s, cx, cy, R * 1.02); c.clip();
+  if (ck.f !== undefined) {
+    const fc = ICING[ck.f] ?? ICING[0];
+    shapePath(c, ck.s, cx, cy + 2 * k, R * 1.02); c.fillStyle = rgba(darker(fc, 0.3), 0.6); c.fill();
+    shapePath(c, ck.s, cx, cy, R * 1.02); c.fillStyle = rgba(fc); c.fill();
+    shapePath(c, ck.s, cx, cy, R * 0.99); c.lineWidth = 12 * k; c.strokeStyle = rgba(darker(fc, 0.2), 0.4); c.stroke();
+    shapePath(c, ck.s, cx - 5 * k, cy - 7 * k, R * 0.82); c.lineWidth = 7 * k; c.strokeStyle = rgba(0xffffff, 0.3); c.stroke();
+    const gl = c.createLinearGradient(cx - R * 0.6, cy - R * 0.8, cx + R * 0.2, cy + R * 0.1);
+    gl.addColorStop(0, 'rgba(255,255,255,0.4)'); gl.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = gl; c.fillRect(cx - R, cy - R, R * 2, R * 2);
+  }
+  strokes(0, 3 * k, w + 2 * k, (ci) => rgba(darker(ICING[ci] ?? ICING[0], 0.35), 0.45));
   strokes(0, 0, w, (ci) => rgba(ICING[ci] ?? ICING[0]));
-  strokes(0.8 * k, 1.8 * k, w * 0.5, (ci) => rgba(darker(ICING[ci] ?? ICING[0], 0.18), 0.35));
-  strokes(-1.4 * k, -2 * k, w * 0.38, () => rgba(0xffffff, 0.85));
+  strokes(1 * k, 2.4 * k, w * 0.5, (ci) => rgba(darker(ICING[ci] ?? ICING[0], 0.18), 0.35));
+  strokes(-2 * k, -3 * k, w * 0.36, () => rgba(0xffffff, 0.85));
+  c.restore();
   // sprinkles: little sticks
   for (let i = 0; i + 2 < ck.sp.length; i += 3) {
     const x = X(ck.sp[i]), y = Y(ck.sp[i + 1]), col = SPRINKLE[ck.sp[i + 2] % SPRINKLE.length];
