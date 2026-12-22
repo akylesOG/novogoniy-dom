@@ -13,9 +13,15 @@ import {
   BG, CHUNK_H, CHUNK_W, PROP, RES, RIDER, bakeBackground, bakeProps, bakeRider, drawChunk, type SnowPal,
 } from './art';
 import { PHYS, Rider, makeRoute, nextKicker, qualityOf, type Route, type StepEvents } from './route';
+import { pill, label, panel, title } from '../../core/ui';
+import { Downhill, loadDh, saveDh, type Host } from './downhill/Downhill';
+import type { Diff } from './downhill/tracks';
 
 type Img = Phaser.GameObjects.Image;
-type State = 'intro' | 'ride' | 'end' | 'done';
+type State = 'menu' | 'intro' | 'ride' | 'end' | 'done';
+type Mode = 'normal' | 'tracks' | 'endless';
+/** scene.restart() data (mode picker / track select / result buttons) */
+interface SledData { sledMode?: Mode; sledTrack?: number; sledMenu?: number; sledQ?: number }
 
 interface Prop { obj: Img; x0: number; x1: number }
 interface StarObj { x: number; y: number; img: Img; glow: Img; got: boolean; ph: number }
@@ -81,6 +87,9 @@ export default class SledScene extends ChoreScene {
   private progDot!: Img;
   private prog = { x0: 0, x1: 0, y: 0 };
 
+  private menuPos: Record<string, [number, number]> | null = null;
+  private menu?: Phaser.GameObjects.Container;
+
   constructor() { super('sled'); }
 
   preload(): void {
@@ -91,6 +100,11 @@ export default class SledScene extends ChoreScene {
     this.resetState();
     const q = new URLSearchParams(location.search);
     const fast = q.get('sledFast') === '1';
+    // mode: picked in the menu (restart data) → URL (?sledMode=tracks|endless|normal, for tests) → the picker
+    const data = (this.scene.settings.data ?? {}) as SledData;
+    const urlMode = q.get('sledMode') as Mode | null;
+    const mode: Mode | null = data.sledMenu ? null : (data.sledMode ?? urlMode ?? (q.get('sledAt') ? 'normal' : null));
+    if (mode === 'tracks' || mode === 'endless') { this.buildDownhill(mode, data, q, fast); return; }
     this.route = makeRoute(`sled:${dayKey()}`, { fast });
     this.rider = new Rider(this.route);
     // debug / screenshots: ?sledAt=<x> starts the ride part-way down (e.g. sledAt=3000)
@@ -142,9 +156,79 @@ export default class SledScene extends ChoreScene {
     this.events.on('update', onUpdate);
     this.events.once('shutdown', () => this.events.off('update', onUpdate));
 
+    if (!mode && this.state === 'intro') this.openMenu();
     if (this.state === 'intro') this.setHint(this.tt('go'));
     this.hintAt = 0;
     this.expose();
+  }
+
+  // ════════════════════════════ modes ════════════════════════════
+
+  /** «Трассы» / «Бесконечная»: the top-down downhill (downhill/Downhill.ts). Stars still go through complete(). */
+  private buildDownhill(mode: 'tracks' | 'endless', data: SledData, q: URLSearchParams, fast: boolean): void {
+    const host: Host = {
+      scene: this,
+      tt: (k, v) => this.tt(k, v),
+      hint: (t) => this.setHint(t),
+      sfx: (n, o) => this.sfx(n, o),
+      rows: this.rows,
+      finish: (quality) => this.complete({ quality }),
+      restart: (d) => this.scene.restart(d),
+    };
+    const urlTrack = Number(q.get('sledTrack'));
+    const track = data.sledTrack ?? (data.sledMode ? null : urlTrack >= 1 && urlTrack <= 12 ? urlTrack - 1 : null);
+    new Downhill(host, { mode, track, fast, auto: q.get('sledAuto') === '1', q: data.sledQ ?? 0 });
+    addSnow(this, { density: 0.3, depth: 900 });
+    applyCinematicLook(this);
+  }
+
+  /** The mode picker over the (paused) classic hill. */
+  private openMenu(): void {
+    this.state = 'menu';
+    this.menu?.destroy();
+    const c = this.add.container(0, 0).setDepth(1995).setBlendMode(Phaser.BlendModes.NORMAL);
+    this.menu = c;
+    const cx = W / 2, cy = H / 2;
+    c.add(this.add.rectangle(cx, cy, W, H, FOCAL.ink, 0.35).setInteractive());
+    c.add(panel(this, cx, cy, 640, 920, 0.88));
+    c.add(title(this, cx, cy - 380, this.tt('title'), 64));
+    const modes: [Mode, string][] = [['normal', '★'], ['tracks', '❄'], ['endless', '∞']];
+    this.menuPos = {};
+    modes.forEach(([m, icon], i) => {
+      const y = cy - 250 + i * 170;
+      const key = m === 'normal' ? 'Normal' : m === 'tracks' ? 'Tracks' : 'Endless';
+      c.add(pill(this, cx, y, this.tt(`mode${key}`), () => this.pickMode(m), {
+        icon, width: 540, height: 100, fontSize: 38, fill: m === 'normal' ? FOCAL.pine : m === 'tracks' ? 0x3d6db3 : 0xb5793a, alpha: 1,
+      }));
+      c.add(label(this, cx, y + 70, this.tt(`desc${key}`), 23));
+      this.menuPos![m] = [cx, y];
+    });
+    c.add(label(this, cx, cy + 270, this.tt('diffTitle'), 24));
+    this.diffRow(c, cy + 345);
+  }
+
+  private diffRow(c: Phaser.GameObjects.Container, y: number): void {
+    const cur = loadDh().diff;
+    (['easy', 'normal', 'hard'] as Diff[]).forEach((d, i) => {
+      const p = pill(this, W / 2 + (i - 1) * 190, y, this.tt(`dh.diff.${d}`), () => {
+        saveDh((s) => { s.diff = d; });
+        for (const o of c.list.filter((o) => o.getData('diff'))) o.destroy();
+        this.diffRow(c, y);
+      }, { width: 176, height: 68, fontSize: 26, fill: d === cur ? FOCAL.pine : FOCAL.ink, alpha: d === cur ? 1 : 0.6 });
+      p.setData('diff', true);
+      c.add(p);
+      this.menuPos![`diff.${d}`] = [W / 2 + (i - 1) * 190, y];
+    });
+  }
+
+  private pickMode(m: Mode): void {
+    if (m !== 'normal') { this.scene.restart({ sledMode: m } satisfies SledData); return; }
+    this.menu?.destroy();
+    this.menu = undefined;
+    this.menuPos = null;
+    this.state = 'intro';
+    this.gt = 0;
+    this.setHint(this.tt('go'));
   }
 
   private resetState(): void {
@@ -385,6 +469,7 @@ export default class SledScene extends ChoreScene {
   // ════════════════════════════ frame ════════════════════════════
 
   private tick(dt: number): void {
+    if (this.state === 'menu') { this.expose(); return; }
     this.gt += dt;
     const rd = this.rider;
 
@@ -616,7 +701,8 @@ export default class SledScene extends ChoreScene {
       this.time.delayedCall(1400, () => {
         this.state = 'done';
         const total = R.stars.length;
-        this.complete({ quality: qualityOf(this.got, total) }, { got: this.got, total, day: dayKey() });
+        const prev = (store.chore('sled').state ?? {}) as Record<string, unknown>; // keep the downhill progress (dh)
+        this.complete({ quality: qualityOf(this.got, total) }, { ...prev, got: this.got, total, day: dayKey() });
         this.time.delayedCall(700, () => this.showTally());
       });
     });
@@ -659,6 +745,8 @@ export default class SledScene extends ChoreScene {
       gt: Math.round(this.gt * 100) / 100,
       phase: this.ph,
       H,
+      mode: 'normal',
+      menu: this.state === 'menu' ? this.menuPos : null,
     };
   }
 }

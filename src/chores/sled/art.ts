@@ -858,3 +858,12 @@ export function drawChunk(c: Ctx, route: Route, x0: number, top: number, pal: Sn
     c.fill();
   }
 }
+
+/** Outfit colours for the top-down rider of the downhill modes (downhill/art.ts). */
+export function outfitColors(l: RiderLook): { coat: string; hat: string; hatKind: string; scarf: string; mitten: string; boot: string; hair: string } {
+  const hat = HAT[l.hat] ?? HAT['hat.pompom.red'];
+  return {
+    coat: COAT[l.coat] ?? '#3d6db3', hat: hat.c, hatKind: hat.kind, scarf: SCARF[l.scarf] ?? '#d8434e',
+    mitten: MITTEN[l.mitten] ?? '#d8434e', boot: BOOT[l.boot] ?? '#8d939c', hair: HAIR[l.body],
+  };
+}

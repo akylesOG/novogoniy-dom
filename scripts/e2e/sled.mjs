@@ -1,6 +1,8 @@
 // Scripted ride of the SLEDDING chore. Run: node scripts/e2e/sled.mjs [--lang en] [--time 22:00] [--tag -night] [--full]
 // Uses ?sledFast=1 (short route) unless --full. Polls window.__sled; taps on each kicker ramp (the pop fires at the lip),
 // photographs the ride mid-air, waits for the end, Continue → hub, asserts the save.
+// Then (unless --classic-only) the downhill modes: track 1 from the select grid on autopilot (snowflakes saved) and an
+// endless run (?sledFast=1) that crashes 3× via __sled.crash() and must save its best distance.
 import { startHarness } from '../lib/harness.mjs';
 import assert from 'node:assert/strict';
 
@@ -9,22 +11,24 @@ const lang = arg('lang', 'ru');
 const time = arg('time', '12:00');
 const tag = arg('tag', '');
 const full = process.argv.includes('--full');
+const classicOnly = process.argv.includes('--classic-only');
 
 const h = await startHarness();
 try {
   const params = { time, lang };
   if (!full) params.sledFast = '1';
   const g = await h.open('chore:sled', params);
-  const S = () => g.eval(() => window.__sled);
-  const until = async (pred, what, timeout = 60000) => {
+  const poll = async (pg, pred, what, timeout = 60000, every = 40) => {
     const t0 = Date.now();
     for (;;) {
-      const s = await S();
-      if (pred(s)) return s;
+      const s = await pg.eval(() => { const o = window.__sled; if (!o) return o; const r = {}; for (const k in o) if (typeof o[k] !== 'function') r[k] = o[k]; return r; });
+      if (s && pred(s)) return s;
       if (Date.now() - t0 > timeout) throw new Error(`timeout waiting for ${what}: ${JSON.stringify(s)}`);
-      await g.wait(40);
+      await pg.wait(every);
     }
   };
+  const S = () => g.eval(() => window.__sled);
+  const until = (pred, what, timeout) => poll(g, pred, what, timeout);
   const shot = (name) => g.shot(`sled${tag}-${name}`);
   const tapAt = async () => {
     const [px, py] = await g.eval(() => {
@@ -34,9 +38,12 @@ try {
     await g.page.mouse.move(px, py); await g.page.mouse.down(); await g.page.mouse.up();
   };
 
-  let s = await S();
+  // the mode picker comes first: pick «Обычная»
+  let s = await until((s) => s.state === 'menu' && s.menu, 'mode picker', 20000);
+  await shot('0-menu');
+  await g.tap(...s.menu.normal);
+  s = await until((s) => s.state === 'intro' || s.state === 'ride', 'classic intro', 20000);
   console.log('H =', s.H, 'phase =', s.phase, 'len =', s.len, 'stars =', s.starsTotal);
-  await shot('0-start');
   s = await until((s) => s.state === 'ride' && s.speed > 100, 'ride start');
 
   let shotAir = false, hops = 0;
@@ -71,6 +78,39 @@ try {
   await g.wait(5000);
   await shot('5-hub');
   console.log('✓ sled: completed, stars collected =', s.starsGot, '/', s.starsTotal, 'rating =', save.chores.sled.bestStars);
+
+  if (!classicOnly) {
+    // ── «Трассы»: track 1 from the select grid, autopilot ──
+    await g.page.close(); // a hidden-but-running hub page would halve the frame rate
+    const g2 = await h.open('chore:sled', { time, lang, sledMode: 'tracks', sledFast: '1', sledAuto: '1' });
+    let d = await poll(g2, (d) => d.mode === 'tracks' && d.state === 'select' && d.cards?.length === 12, 'track select');
+    await g2.tap(...d.cards[0]);
+    d = await poll(g2, (d) => d.state === 'ride' && d.track === 0, 'track 1 ride', 30000);
+    d = await poll(g2, (d) => d.progress > 0.45, 'track 1 halfway', 240000, 250);
+    await g2.shot(`sled${tag}-6-track1`);
+    d = await poll(g2, (d) => d.state === 'result', 'track 1 result', 240000, 250);
+    let sv = await g2.save();
+    assert.ok(sv.chores.sled?.state?.dh?.flakes?.[0] >= 1, `track 1 snowflakes saved (${JSON.stringify(sv.chores.sled?.state)})`);
+    await g2.wait(2500);
+    await g2.shot(`sled${tag}-7-track1-result`);
+    console.log(`✓ track 1: got ${d.got}/${d.totalPick}, crashes ${d.crashes}, flakes ${sv.chores.sled.state.dh.flakes[0]}`);
+
+    // ── «Бесконечная»: ride a bit, then 3 crashes → run over, best distance saved ──
+    await g2.page.close();
+    const g3 = await h.open('chore:sled', { time, lang, sledMode: 'endless', sledFast: '1', sledAuto: '1' });
+    d = await poll(g3, (d) => d.mode === 'endless' && d.state === 'ride', 'endless ride', 30000);
+    d = await poll(g3, (d) => d.dist >= 60, 'endless 60 m', 240000, 250);
+    await g3.shot(`sled${tag}-8-endless`);
+    for (let i = 0; i < 3; i++) { await g3.eval(() => window.__sled.crash()); await g3.wait(250); }
+    d = await poll(g3, (d) => d.state === 'result', 'endless result', 30000);
+    sv = await g3.save();
+    const best = sv.chores.sled?.state?.dh?.best?.normal ?? 0;
+    assert.ok(best >= 60, `best distance saved (${best})`);
+    assert.equal(d.hearts, 0, 'hearts spent');
+    await g3.wait(1500);
+    await g3.shot(`sled${tag}-9-endless-result`);
+    console.log(`✓ endless: best ${best} m, gingerbread ${d.ginger}, combo seen, scenery ${d.scenery}`);
+  }
 } finally {
   await h.close();
 }
