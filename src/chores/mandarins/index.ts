@@ -1,5 +1,4 @@
 import type { ChoreDef, HubAssets } from '../../core/registry';
-import { defaultStars } from '../../core/stars';
 import { hubRect } from '../../scenes/hub/layout';
 import MandarinsScene from './Scene';
 import strings from './i18n';
@@ -12,7 +11,8 @@ const def: ChoreDef = {
   icon: '🍊',
   scene: MandarinsScene,
   strings,
-  stars: (r) => defaultStars(r, 90),
+  // calm chore, no clock: quality = peel + plate + nose (see README) → ≥0.8 ★★★, ≥0.55 ★★, else ★
+  stars: (r) => (r.quality >= 0.8 ? 3 : r.quality >= 0.55 ? 2 : 1),
   resets: 'daily',
   order: 12,
   // a little heap of mandarins sitting in the enamel bowl on the kitchen shelf
