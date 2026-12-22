@@ -42,7 +42,7 @@ export function bakeSprite(scene: Phaser.Scene, key: string, w: number, h: numbe
   return key;
 }
 
-function poly(g: G, pts: number[], color: number, alpha = 1): void {
+export function poly(g: G, pts: number[], color: number, alpha = 1): void {
   g.fillStyle(color, alpha);
   g.beginPath();
   g.moveTo(pts[0], pts[1]);
@@ -51,12 +51,12 @@ function poly(g: G, pts: number[], color: number, alpha = 1): void {
   g.fillPath();
 }
 
-function rrect(g: G, x: number, y: number, w: number, h: number, r: number, color: number, alpha = 1): void {
+export function rrect(g: G, x: number, y: number, w: number, h: number, r: number, color: number, alpha = 1): void {
   g.fillStyle(color, alpha);
   g.fillRoundedRect(x, y, w, h, Math.min(r, w / 2, h / 2));
 }
 
-function circle(g: G, x: number, y: number, r: number, color: number, alpha = 1): void {
+export function circle(g: G, x: number, y: number, r: number, color: number, alpha = 1): void {
   g.fillStyle(color, alpha);
   g.fillCircle(x, y, r);
 }
@@ -386,7 +386,7 @@ function mittens(g: G, L: KidLook): void {
   }
 }
 
-function crow(g: G, flying: boolean): void {
+export function crow(g: G, flying: boolean): void {
   // a round hooded crow (grey body, black hood, wings and tail), beak to the left
   if (flying) {
     poly(g, [40, 36, 58, 2, 74, 6, 62, 30, 52, 42], CROW_BLACK);

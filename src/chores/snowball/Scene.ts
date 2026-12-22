@@ -1,6 +1,7 @@
 import { addSnowStreaks, applyCinematicLook } from '../../core/look';
 import Phaser from 'phaser';
 import { ChoreScene } from '../../core/ChoreScene';
+import { store } from '../../core/save';
 import { dayKey, phase as clockPhase, type DayPhase } from '../../core/clock';
 import { FOCAL, FONT_ROUND, FONT_UI, H, PALETTES, W, hex, lerpColor } from '../../core/style';
 import { createKid, preloadKid, type Kid } from '../../kid';
@@ -12,10 +13,17 @@ import {
   ROUND_BALLS, Z, aimFromPull, clamp, depthAt, flightAt, flightMs, groundAt, inRect, lerp, liftFor, makeProj, pullFor,
   qualityOf, rng, seedOf, zAtY, type Aim, type AimCfg, type Flight, type Proj, type Rect,
 } from './geom';
+import { SLED, bakeModeArt } from './modeArt';
+import {
+  DIFF, LEVELS, POINTS, POWERS, SLED_SPEED, WIND_MAX, endlessQuality, flakesOf, levelQuality, multOf, readProgress, waveCfg, waveNeed,
+  type Diff, type LevelDef, type Mode, type PlayCfg, type Power, type Progress, type Spawn, type Tag,
+} from './modes';
+import { levelGrid, levelIntro, modePicker, resultCard, type UiMap } from './menu';
 
 type Img = Phaser.GameObjects.Image;
 type Txt = Phaser.GameObjects.Text;
-type Kind = 'kid' | 'crow' | 'can' | 'icicle' | 'snowman';
+type Kind = 'kid' | 'crow' | 'can' | 'icicle' | 'snowman' | 'sled' | 'power';
+type Ctr = Phaser.GameObjects.Container;
 type TState = 'hidden' | 'up' | 'busy' | 'gone';
 
 interface Target {
@@ -28,6 +36,13 @@ interface Target {
   box(): Rect;
   hit(x: number, y: number): void;
   leave(): void;
+  /** modes: what a hit counts as (default = kind) */
+  tag?: Tag;
+  /** the little sister — don't hit her */
+  friend?: boolean;
+  show?: (...a: number[]) => void;
+  hide?: () => void;
+  regrow?: () => void;
 }
 
 interface Flying {
@@ -39,6 +54,10 @@ interface Flying {
   over: boolean;
   /** kids' harmless return throws never score */
   friendly?: boolean;
+  /** modes: throw group (a triple shot is one throw), giant ball, sideways wind drift (px) */
+  g?: number;
+  giant?: boolean;
+  wx?: number;
 }
 
 type Surface = { kind: 'target'; t: Target } | { kind: 'surface'; z: number; depth: number; ground: boolean } | { kind: 'over' };
@@ -76,7 +95,7 @@ export default class SnowballScene extends ChoreScene {
   private surfaces: { r: Rect; z: number; depth: number }[] = [];
 
   // state
-  private state: 'play' | 'ending' | 'done' = 'play';
+  private state: 'menu' | 'play' | 'ending' | 'done' = 'menu';
   private throws = 0;
   private hits = 0;
   private combo = 0;
@@ -117,6 +136,46 @@ export default class SnowballScene extends ChoreScene {
   private crowsT: (Target & { perch: number })[] = [];
   private cansT: (Target & { post: number })[] = [];
   private snowmanT?: Target;
+  private iciclesT: Target[] = [];
+  private sledT?: Target;
+  private fastCrowT?: Target & { perch: number };
+  private powerT?: Target & { power: Power };
+
+  // modes (Levels / Endless) — see modes.ts
+  private mode: Mode = 'normal';
+  private diff: Diff = 'normal';
+  private prog!: Progress;
+  private cfg: PlayCfg | null = null;
+  private level = -1;
+  private need = 0;
+  private got = 0;
+  private ballLimit = ROUND_BALLS;
+  private levelEnd = 0;
+  private result: '' | 'win' | 'time' | 'balls' | 'friend' = '';
+  private score = 0;
+  private hearts = 3;
+  private missStreak = 0;
+  private wave = 0;
+  private waveHits = 0;
+  private windBase = 0;
+  private wind = 0;
+  private giantLeft = 0;
+  private tripleLeft = 0;
+  private slowLeft = 0;
+  private sessQ = 0;
+  private paid = false;
+  private fast = false;
+  private groupSeq = 0;
+  private groups = new Map<number, { left: number; hit: boolean; friend: boolean }>();
+  private menu?: Ctr;
+  private ui: UiMap = {};
+  private nextIcicle = 0;
+  private lastSec = -1;
+  private hudBox!: Ctr;
+  private mh!: {
+    box: Ctr; icon: Img; main: Txt; subBox: Ctr; sub: Txt; hearts: Img[]; mult: Txt; wind: Ctr; warrow: Ctr;
+    slow: Phaser.GameObjects.Rectangle; pw: Ctr; pwIcon: Img; pwN: Txt;
+  };
 
   preload(): void {
     preloadKid(this);
@@ -125,6 +184,14 @@ export default class SnowballScene extends ChoreScene {
   protected build(): void {
     this.resetState();
     bakeAll(this);
+    bakeModeArt(this);
+    this.tweens.timeScale = 1;
+    this.time.timeScale = 1;
+    const data = (this.scene.settings.data ?? {}) as { mode?: Mode; level?: number; diff?: Diff; sessQ?: number };
+    this.fast = new URLSearchParams(location.search).get('sbFast') === '1';
+    this.prog = readProgress(store.chore('snowball').state);
+    this.diff = data.diff ?? this.prog.diff;
+    this.sessQ = data.sessQ ?? 0;
     this.layout();
     this.ph = clockPhase();
     this.ext = EXTERIOR_TINT[this.ph];
@@ -141,27 +208,51 @@ export default class SnowballScene extends ChoreScene {
     this.buildFort();
     this.buildPools();
     this.buildTargets();
+    this.makeCrow(2, true);
+    this.makeSled();
+    this.makePower();
     this.buildHud();
+    this.buildModeHud();
 
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => this.onDown(p));
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => this.onMove(p));
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => this.onUp(p));
-    const onUpdate = (_t: number, dt: number) => { this.gt += Math.min(dt, 100); this.tick(this.gt); };
+    const onUpdate = (_t: number, dt: number) => {
+      const d = Math.min(dt, 100);
+      this.gt += this.slowLeft > 0 ? d * 0.5 : d;
+      this.tick(this.gt);
+      if (this.mode !== 'normal') this.tickMode(d);
+    };
     this.events.on('update', onUpdate);
-    this.events.once('shutdown', () => this.events.off('update', onUpdate));
-    this.time.addEvent({ delay: 350, loop: true, callback: () => this.direct() });
+    this.events.once('shutdown', () => { this.events.off('update', onUpdate); this.tweens.timeScale = 1; this.time.timeScale = 1; });
+    this.time.addEvent({ delay: 350, loop: true, callback: () => (this.mode === 'normal' ? this.direct() : this.directMode()) });
 
+    this.exposeDebug();
+    if (data.mode === 'levels' && data.level !== undefined) this.startLevel(data.level);
+    else if (data.mode === 'levels') this.showGrid();
+    else if (data.mode === 'endless') this.startEndless();
+    else this.showPicker();
+  }
+
+  /** «Обычная»: the original 20-ball round, exactly as before. */
+  private startNormal(): void {
+    this.closeMenu();
+    this.mode = 'normal';
+    this.state = 'play';
+    this.hudBox.setVisible(true);
     this.nextSpawn = this.gt + 1400;
     this.nextCan = this.gt + 3000;
     this.setHint(this.tt('pack'));
-    this.exposeDebug();
   }
 
   private resetState(): void {
     Object.assign(this, {
-      state: 'play', gt: 0, throws: 0, hits: 0, combo: 0, bestCombo: 0, packed: false, everPacked: false, down: null, aim: null,
+      state: 'menu', gt: 0, throws: 0, hits: 0, combo: 0, bestCombo: 0, packed: false, everPacked: false, down: null, aim: null,
       armed: false, hintStage: 0, pile: [], dots: [], flyPool: [], flyShadows: [], flying: [], splats: [], splatIdx: 0, texts: [], textIdx: 0,
       targets: [], kidsT: [], crowsT: [], cansT: [], snowmanT: undefined, kid: undefined, surfaces: [],
+      iciclesT: [], sledT: undefined, fastCrowT: undefined, powerT: undefined, mode: 'normal', cfg: null, level: -1, need: 0, got: 0,
+      ballLimit: ROUND_BALLS, levelEnd: 0, result: '', score: 0, hearts: 3, missStreak: 0, wave: 0, waveHits: 0, windBase: 0, wind: 0,
+      giantLeft: 0, tripleLeft: 0, slowLeft: 0, paid: false, groupSeq: 0, groups: new Map(), menu: undefined, ui: {}, nextIcicle: 0, lastSec: -1,
     });
   }
 
@@ -280,12 +371,12 @@ export default class SnowballScene extends ChoreScene {
     for (let i = 0; i < 14; i++) this.dots.push(this.add.image(0, 0, 'snowball.aimDot').setDepth(D.dots).setVisible(false));
     this.ring = this.add.image(0, 0, 'snowball.ring').setDepth(D.dots).setVisible(false).setAlpha(0.9);
     this.tweens.add({ targets: this.ring, angle: 360, duration: 4000, repeat: -1 });
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 8; i++) {
       this.flyPool.push(this.add.image(0, 0, 'snowball.ballFly').setVisible(false).setDepth(D.fly).setTint(this.ext));
       this.flyShadows.push(this.add.image(0, 0, 'snowball.shadow').setVisible(false).setDepth(D.dots - 0.5));
     }
     for (let i = 0; i < 16; i++) this.splats.push(this.add.image(0, 0, 'snowball.splat').setVisible(false).setTint(this.ext));
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 9; i++) {
       this.texts.push(this.add.text(0, 0, '', {
         fontFamily: FONT_ROUND, fontSize: '40px', color: hex(FOCAL.gold), fontStyle: 'bold', stroke: hex(FOCAL.ink), strokeThickness: 6,
       }).setOrigin(0.5).setDepth(1001).setVisible(false));
@@ -307,7 +398,7 @@ export default class SnowballScene extends ChoreScene {
 
   private buildHud(): void {
     const x = this.rows.right - 118, y = this.rows.top + 38;
-    const c = this.add.container(x, y).setDepth(D.hud);
+    const c = (this.hudBox = this.add.container(x, y).setDepth(D.hud).setVisible(false));
     const g = this.add.graphics();
     g.fillStyle(FOCAL.ink, 0.55);
     g.fillRoundedRect(-118, -38, 236, 76, 38);
@@ -347,7 +438,7 @@ export default class SnowballScene extends ChoreScene {
     this.makeSnowman();
   }
 
-  private addTarget<T extends Target>(t: T): T {
+  private addTarget<T extends Target>(t: T): T & Target {
     this.targets.push(t);
     return t;
   }
@@ -358,7 +449,8 @@ export default class SnowballScene extends ChoreScene {
     const c = this.add.container(x, hiddenY).setDepth(D.kids);
     const face = this.add.image(0, 0, `snowball.kid${look}`).setOrigin(0.5, 1).setScale(1 / RES).setTint(this.ext);
     const splat = this.add.image(0, 0, 'snowball.splat').setScale(0.3 / RES).setVisible(false).setTint(this.ext);
-    c.add([face, splat]);
+    const badge = this.add.image(0, -SIZE.kid.h - 16, 'snowball.heart').setScale(0.6).setVisible(false);
+    c.add([face, splat, badge]);
     const mitts = this.add.image(x, this.fenceTop + 2, `snowball.mitt${look}`).setScale(1 / RES).setDepth(D.mitts).setTint(this.ext).setAlpha(0);
     let throwTimer: Phaser.Time.TimerEvent | undefined;
     const t = this.addTarget({
@@ -367,6 +459,15 @@ export default class SnowballScene extends ChoreScene {
       hit: (hx: number, hy: number) => {
         t.state = 'busy';
         throwTimer?.remove(false);
+        if (t.friend) {
+          // the little sister: no giggle — a wobble, an "ow!" and she ducks
+          splat.setPosition(clamp(hx - x, -26, 26), clamp(hy - c.y, -96, -30)).setVisible(true);
+          this.tweens.killTweensOf(c);
+          this.tweens.add({ targets: c, angle: { from: 10, to: 0 }, duration: 600, ease: 'Elastic.easeOut' });
+          this.bubble(x, this.fenceTop - SIZE.kid.h + 10, this.tt('m.ouch'));
+          this.time.delayedCall(700, () => t.leave());
+          return;
+        }
         face.setTexture(`snowball.kid${look}g`);
         splat.setPosition(clamp(hx - x, -26, 26), clamp(hy - c.y, -96, -30)).setVisible(true).setAngle(this.rand() * 360);
         this.tweens.killTweensOf(c);
@@ -383,16 +484,26 @@ export default class SnowballScene extends ChoreScene {
         this.tweens.add({ targets: mitts, alpha: 0, duration: 160 });
         this.tweens.add({
           targets: c, y: hiddenY, angle: 0, duration: 260, ease: 'Sine.easeIn',
-          onComplete: () => { t.state = 'hidden'; face.setTexture(`snowball.kid${look}`); splat.setVisible(false); },
+          onComplete: () => {
+            t.state = 'hidden'; t.friend = false; face.setTexture(`snowball.kid${look}`); splat.setVisible(false);
+            this.tweens.killTweensOf(badge); badge.setVisible(false);
+          },
         });
       },
     });
-    const show = (ms: number) => {
+    const show = (ms: number, friend = 0) => {
       t.state = 'up';
       t.until = this.gt + ms;
+      t.friend = friend > 0;
       this.tweens.killTweensOf(c);
       this.tweens.add({ targets: c, y: upY, duration: 320, ease: 'Back.easeOut' });
       this.tweens.add({ targets: mitts, alpha: 1, duration: 200, delay: 120 });
+      if (t.friend) {
+        this.tweens.killTweensOf(badge);
+        badge.setVisible(true).setScale(0.6);
+        this.tweens.add({ targets: badge, scale: 0.75, duration: 420, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+        return;
+      }
       if (this.rand() < 0.45) throwTimer = this.time.delayedCall(Math.min(900, ms * 0.4), () => { if (t.state === 'up') this.throwBack(x, upY - 50); });
     };
     (t as unknown as { show: (ms: number) => void }).show = show;
@@ -412,14 +523,16 @@ export default class SnowballScene extends ChoreScene {
     ];
   }
 
-  private makeCrow(i: number): void {
-    const img = this.add.image(-100, -100, 'snowball.crow').setOrigin(0.5, 1).setScale(0.8 / RES).setTint(this.ext).setVisible(false);
+  private makeCrow(i: number, fast = false): void {
+    const TEX = fast ? 'snowball.crowM' : 'snowball.crow', TEXF = fast ? 'snowball.crowFlyM' : 'snowball.crowFly';
+    let hops = 0;
+    const img = this.add.image(-100, -100, TEX).setOrigin(0.5, 1).setScale(0.8 / RES).setTint(this.ext).setVisible(false);
     let s = 0.8;
     let bob: Phaser.Tweens.Tween | undefined;
     const flyOff = (indignant: boolean) => {
       bob?.remove(); bob = undefined;
       t.state = 'busy';
-      img.setTexture('snowball.crowFly');
+      img.setTexture(TEXF);
       const dir = img.x < W / 2 ? -1 : 1;
       const tx = dir < 0 ? -80 : W + 80;
       const ty = indignant ? img.y - 260 : img.y - 180;
@@ -434,7 +547,8 @@ export default class SnowballScene extends ChoreScene {
       });
     };
     const t = this.addTarget({
-      id: `crow${i}`, kind: 'crow' as Kind, z: Z.fence as number, state: 'hidden' as TState, until: Infinity, perch: -1,
+      id: fast ? 'fastcrow' : `crow${i}`, kind: 'crow' as Kind, tag: (fast ? 'fastcrow' : 'crow') as Tag, z: Z.fence as number,
+      state: 'hidden' as TState, until: Infinity, perch: -1,
       box: () => ({ x: img.x - 44 * s, y: img.y - 74 * s - 6, w: 88 * s, h: 74 * s + 8 }),
       hit: (hx: number, hy: number) => {
         this.bubble(img.x, img.y - 80 * s, this.tt('caw'));
@@ -443,29 +557,43 @@ export default class SnowballScene extends ChoreScene {
         this.sfx('caw', { volume: 0.35, pitch: 0.7 });
         flyOff(true);
       },
-      leave: () => flyOff(false),
+      leave: () => {
+        // the mischievous crow hops to another perch a few times before it flies off
+        if (fast && hops > 0 && this.state === 'play') { hops--; bob?.remove(); bob = undefined; t.show?.(this.freePerch(t.perch), t.until - t.start); return; }
+        flyOff(false);
+      },
+      start: 0,
     });
-    (t as unknown as { show: (p: number, ms: number) => void }).show = (pi: number, ms: number) => {
+    t.show = (pi: number, ms: number, nHops = -1) => {
+      if (nHops >= 0) hops = nHops;
       const p = this.perches()[pi];
+      const hop = fast && img.visible && t.state === 'up';
       t.perch = pi; t.z = p.z; s = p.s;
       t.state = 'busy';
       t.until = Infinity;
+      t.start = 0;
       const fromX = p.x < W / 2 ? -60 : W + 60;
-      img.setVisible(true).setPosition(fromX, p.y - 240).setTexture('snowball.crowFly').setDepth(p.depth).setFlipX(fromX > p.x)
-        .setScale(s / RES).setAngle(0);
-      this.tweens.add({ targets: img, scaleY: { from: (s * 0.75) / RES, to: (s * 1.05) / RES }, duration: 140, yoyo: true, repeat: 4 });
+      this.tweens.killTweensOf(img);
+      if (!hop) img.setPosition(fromX, p.y - 240);
+      img.setVisible(true).setTexture(TEXF).setDepth(p.depth).setFlipX((hop ? img.x : fromX) > p.x).setScale(s / RES).setAngle(0);
+      const flyMs = fast ? 420 : 900;
+      this.tweens.add({ targets: img, scaleY: { from: (s * 0.75) / RES, to: (s * 1.05) / RES }, duration: fast ? 80 : 140, yoyo: true, repeat: 4 });
       this.tweens.add({
-        targets: img, x: p.x, y: p.y, duration: 900, ease: 'Sine.easeOut',
+        targets: img, x: p.x, y: p.y, duration: flyMs, ease: 'Sine.easeOut',
         onComplete: () => {
-          img.setTexture('snowball.crow').setScale(s / RES).setFlipX(p.flip);
+          if (fast) { this.sparkFx.explode(3, p.x, p.y - 40); this.bubble(p.x, p.y - 80 * s, this.tt('caw')); this.sfx('caw', { volume: 0.25, pitch: 1.25 }); }
+          t.start = 0;
+          img.setTexture(TEX).setScale(s / RES).setFlipX(p.flip);
           this.juice.squash(img, 0.08);
           t.state = 'up';
           t.until = this.gt + ms;
+          t.start = this.gt;
           bob = this.tweens.add({ targets: img, angle: { from: -3, to: 4 }, duration: 520, yoyo: true, repeat: -1, ease: 'Sine.easeInOut', delay: 300 });
         },
       });
     };
-    this.crowsT.push(t);
+    if (fast) this.fastCrowT = t;
+    else this.crowsT.push(t);
   }
 
   private makeCan(i: number, x: number): void {
@@ -519,7 +647,8 @@ export default class SnowballScene extends ChoreScene {
     const y = this.shedTop + SIZE.shed.eave - 2;
     const img = this.add.image(x, y, 'snowball.icicle').setOrigin(0.5, 0).setScale(1 / RES, sy / RES).setDepth(D.icicle).setTint(this.ext);
     const len = SIZE.icicle.h * sy;
-    this.tweens.add({ targets: img, angle: { from: -1.5, to: 1.5 }, duration: 1600 + i * 130, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    const sway = () => this.tweens.add({ targets: img, angle: { from: -1.5, to: 1.5 }, duration: 1600 + i * 130, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    sway();
     const t = this.addTarget({
       id: `icicle${i}`, kind: 'icicle' as Kind, z: Z.shed, state: 'up' as TState, until: Infinity,
       box: () => ({ x: x - 19, y: y - 6, w: 38, h: len + 14 }),
@@ -541,6 +670,15 @@ export default class SnowballScene extends ChoreScene {
       },
       leave: () => { /* icicles stay */ },
     });
+    t.hide = () => { this.tweens.killTweensOf(img); img.setVisible(false); t.state = 'gone'; };
+    t.regrow = () => {
+      this.tweens.killTweensOf(img);
+      img.setVisible(true).setAlpha(1).setPosition(x, y).setAngle(0).setScale(1 / RES, 0.01);
+      t.state = 'busy';
+      this.tweens.add({ targets: img, scaleY: sy / RES, duration: 700, ease: 'Back.easeOut', onComplete: () => { t.state = 'up'; sway(); } });
+      this.sfx('ding', { volume: 0.15, pitch: 2.4 });
+    };
+    this.iciclesT.push(t);
   }
 
   private makeSnowman(): void {
@@ -657,7 +795,7 @@ export default class SnowballScene extends ChoreScene {
       this.sfx('tap', { volume: 0.25 });
       return;
     }
-    if (this.throws >= ROUND_BALLS) return;
+    if (this.throws >= this.ballLimit || (this.levelEnd && this.gt >= this.levelEnd)) return;
     if (!this.packed) this.pack();
     else { this.juice.pop(this.handBall, 0.1); this.sfx('snowstep', { volume: 0.25, pitch: 1.3 }); }
     this.down = { x: p.x, y: p.y, maxPull: clamp(H - 30 - p.y, 120, this.aimCfg.maxPull) };
@@ -704,7 +842,7 @@ export default class SnowballScene extends ChoreScene {
 
   /** Visible pile balls = what's left to pack, 2 throws per pile ball. */
   private syncPile(): void {
-    const left = ROUND_BALLS - this.throws - (this.packed ? 1 : 0);
+    const left = this.ballLimit === Infinity ? PILE_SLOTS * 2 : this.ballLimit - this.throws - (this.packed ? 1 : 0);
     const n = Math.ceil(left / 2);
     this.pile.forEach((b, i) => {
       const show = i >= PILE_SLOTS - n;
@@ -717,18 +855,21 @@ export default class SnowballScene extends ChoreScene {
   private drawPreview(): void {
     const a = this.aim;
     if (!a) { this.hidePreview(); return; }
-    const s = this.classify(a.x, a.y);
+    // modes: on «Легко» the preview already bends with the wind; otherwise you aim off yourself (watch the wind arrow)
+    const wx = this.mode !== 'normal' && this.diff === 'easy' ? this.windDrift(a.p) : 0;
+    const lx = a.x + wx;
+    const s = this.classify(lx, a.y, this.padNow(this.giantLeft > 0));
     const z1 = this.zOf(s, a.y);
-    const f: Flight = { x0: this.hand.x, y0: this.hand.y, x1: a.x, y1: a.y, z1, lift: liftFor(this.hand.y, a.y) };
+    const f: Flight = { x0: this.hand.x, y0: this.hand.y, x1: lx, y1: a.y, z1, lift: liftFor(this.hand.y, a.y) };
     const n = this.dots.length;
     for (let i = 0; i < n; i++) {
       const t = (i + 1) / (n + 1);
       const q = flightAt(f, t);
-      this.dots[i].setVisible(true).setPosition(q.x, q.y).setScale((0.5 + 0.5 * q.s) / RES).setAlpha(0.95 - 0.35 * t);
+      this.dots[i].setVisible(true).setPosition(q.x - wx * t * (1 - t), q.y).setScale((0.5 + 0.5 * q.s) / RES).setAlpha(0.95 - 0.35 * t);
     }
     const onTarget = s.kind === 'target';
-    this.ring.setVisible(true).setPosition(a.x, a.y).setScale(clamp(1.1 / z1, 0.4, 1) * 0.55)
-      .setTint(onTarget ? FOCAL.gold : 0xffffff);
+    this.ring.setVisible(true).setPosition(lx, a.y).setScale(clamp(1.1 / z1, 0.4, 1) * 0.55)
+      .setTint(onTarget ? (s.t.friend ? 0xff8a9a : FOCAL.gold) : 0xffffff);
   }
 
   private hidePreview(): void {
@@ -738,13 +879,13 @@ export default class SnowballScene extends ChoreScene {
 
   // ════════════════════════════════════ throwing ════════════════════════════════════
 
-  private classify(x: number, y: number): Surface {
-    // targets, nearest first
+  private classify(x: number, y: number, pad = 0): Surface {
+    // targets, nearest first (modes: `pad` widens the boxes — difficulty window / giant snowball)
     let best: Target | undefined;
     for (const t of this.targets) {
       if (t.state !== 'up') continue;
       const b = t.box();
-      if (b.h > 4 && inRect(b, x, y) && (!best || t.z < best.z)) best = t;
+      if (b.h > 4 && (pad ? inRect({ x: b.x - pad, y: b.y - pad, w: b.w + 2 * pad, h: b.h + 2 * pad }, x, y) : inRect(b, x, y)) && (!best || t.z < best.z)) best = t;
     }
     if (best) return { kind: 'target', t: best };
     let surf: { z: number; depth: number } | undefined;
@@ -762,6 +903,7 @@ export default class SnowballScene extends ChoreScene {
   }
 
   private throwAt(a: Aim): void {
+    if (this.mode !== 'normal') { this.throwMode(a); return; }
     this.packed = false;
     this.throws++;
     this.updateHud();
@@ -815,7 +957,8 @@ export default class SnowballScene extends ChoreScene {
         if (t > 0.25) fl.img.setDepth(D.fly);
       } else {
         const q = flightAt(fl.f, t);
-        fl.img.setPosition(q.x, q.y).setScale(BALL_K * q.s).setAngle(fl.spin * t);
+        if (fl.wx) q.x -= fl.wx * t * (1 - t);
+        fl.img.setPosition(q.x, q.y).setScale(BALL_K * q.s * (fl.giant ? 1.9 : 1)).setAngle(fl.spin * t);
         if (fl.over && t > 0.8) { fl.img.setDepth(D.kids - 1); fl.img.setAlpha(clamp((1 - t) * 5, 0, 1)); }
         // soft ground shadow along the straight track under the arc (fades in once it leaves the hand)
         const sh = this.flyShadows[this.flyPool.indexOf(fl.img)];
@@ -835,6 +978,7 @@ export default class SnowballScene extends ChoreScene {
 
   private land(fl: Flying): void {
     const { x1: x, y1: y } = fl.f;
+    if (this.mode !== 'normal' && !fl.friendly) { this.landMode(fl); return; }
     if (fl.friendly) {
       this.splat(x, y, Z.kidsReturn, depthAt(Z.kidsReturn), true);
       this.puffFx.explode(6, x, y);
@@ -913,7 +1057,10 @@ export default class SnowballScene extends ChoreScene {
       this.float(W / 2, this.fenceTop - 60, this.tt('fight'), FOCAL.snow, 40);
       this.time.delayedCall(1300, () => {
         this.state = 'done';
-        this.complete({ quality: q }, { hits: this.hits, throws: this.throws, bestCombo: this.bestCombo, day: dayKey() });
+        const prev = store.chore('snowball').state;
+        this.complete({ quality: q }, {
+          ...(prev && typeof prev === 'object' ? prev : {}), hits: this.hits, throws: this.throws, bestCombo: this.bestCombo, day: dayKey(),
+        });
         this.time.delayedCall(700, () => this.showTally());
       });
     });
@@ -934,6 +1081,633 @@ export default class SnowballScene extends ChoreScene {
     this.tweens.add({ targets: c, alpha: 1, y: y - 10, duration: 380, ease: 'Back.easeOut' });
   }
 
+  // ════════════════════════════════════ modes: menus ════════════════════════════════════
+
+  private closeMenu(): void {
+    this.menu?.destroy();
+    this.menu = undefined;
+    this.ui = {};
+  }
+
+  private showPicker(): void {
+    this.closeMenu();
+    const m = modePicker(this, this.tt, this.prog, this.diff,
+      (mode) => (mode === 'normal' ? this.startNormal() : mode === 'levels' ? this.showGrid() : this.startEndless()),
+      (d) => this.setDiff(d));
+    this.menu = m.c; this.ui = m.ui;
+  }
+
+  private showGrid(): void {
+    this.closeMenu();
+    this.mode = 'levels';
+    const m = levelGrid(this, this.tt, this.prog, this.diff, (i) => this.startLevel(i), () => { this.mode = 'normal'; this.showPicker(); }, (d) => this.setDiff(d));
+    this.menu = m.c; this.ui = m.ui;
+  }
+
+  private setDiff(d: Diff): void {
+    this.diff = d;
+    this.prog.diff = d;
+    this.saveProgress();
+  }
+
+  /** Progress lives next to the normal round's tally in save.chores.snowball.state.sb (no stars here). */
+  private saveProgress(): void {
+    const prev = store.chore('snowball').state;
+    store.setChoreState('snowball', { ...(prev && typeof prev === 'object' ? prev : {}), sb: this.prog });
+  }
+
+  private restartWith(mode: Mode, level?: number): void {
+    this.scene.restart({ mode, level, diff: this.diff, sessQ: this.sessQ });
+  }
+
+  // ════════════════════════════════════ modes: setup ════════════════════════════════════
+
+  private enterMode(mode: Mode, cfg: PlayCfg): void {
+    this.closeMenu();
+    this.mode = mode;
+    this.cfg = cfg;
+    this.rand = rng((Math.random() * 4294967296) >>> 0);
+    this.hudBox.setVisible(false);
+    this.mh.box.setVisible(true);
+    this.applyStatics(cfg);
+    this.setHint('');
+  }
+
+  private startLevel(i: number): void {
+    const L = LEVELS[i], d = DIFF[this.diff];
+    this.enterMode('levels', L);
+    this.level = i;
+    this.need = this.fast ? Math.min(L.need, 2) : L.need;
+    this.ballLimit = L.balls ? Math.round(L.balls * d.time) : Infinity;
+    this.setWind(L.wind * (Math.random() < 0.5 ? -1 : 1));
+    this.mh.subBox.setVisible(L.time > 0 || L.balls > 0);
+    this.updateModeHud();
+    if (L.time) this.mh.sub.setText(`⏱ ${Math.round(L.time * d.time)}`);
+    this.state = 'menu';
+    this.menu = levelIntro(this, i, this.tt(`lv.${L.key}`), this.goalLines(L));
+    this.time.delayedCall(this.fast ? 500 : 2300, () => {
+      if (this.state !== 'menu' || this.mode !== 'levels') return;
+      this.closeMenu();
+      this.state = 'play';
+      this.levelEnd = L.time ? this.gt + L.time * d.time * 1000 : 0;
+      this.nextSpawn = this.gt + 500;
+      this.nextCan = this.gt + 300;
+      this.sfx('jingle', { volume: 0.35 });
+      if (!this.everPacked) this.setHint(this.tt('pack'));
+    });
+  }
+
+  private goalLines(L: LevelDef): string[] {
+    const t = this.tt;
+    const main = L.goal === 'combo' ? t('g.combo', { n: this.need }) : t(`g.${L.count?.length === 1 ? L.count[0] : 'any'}`, { n: this.need });
+    const lim = L.time ? t('g.time', { n: Math.round(L.time * DIFF[this.diff].time) }) : L.balls ? t('g.balls', { n: this.ballLimit }) : '';
+    return [main, lim, L.friend ? t('g.friend') : '', L.wind ? t('g.wind') : ''].filter(Boolean);
+  }
+
+  private startEndless(): void {
+    this.enterMode('endless', waveCfg(1));
+    this.ballLimit = Infinity;
+    this.hearts = this.fast ? 1 : 3;
+    this.mh.hearts.forEach((h, i) => h.setVisible(i < 3));
+    this.state = 'play';
+    this.nextWave();
+    if (!this.everPacked) this.setHint(this.tt('pack'));
+  }
+
+  private nextWave(): void {
+    this.wave++;
+    this.waveHits = 0;
+    this.cfg = waveCfg(this.wave);
+    this.applyStatics(this.cfg);
+    this.setWind(this.cfg.wind * (this.rand() < 0.5 ? -1 : 1));
+    this.nextSpawn = this.gt + 900;
+    this.float(W / 2, this.fenceTop - 70, this.tt('m.wave', { n: this.wave }), 0xffe9a8, 54);
+    this.sfx('chime', { volume: 0.35, pitch: 1 + Math.min(this.wave, 10) * 0.03 });
+    if (this.wave >= 2) this.time.delayedCall(1500, () => this.spawnPower());
+    this.updateModeHud();
+  }
+
+  /** Static props for a level / wave: cans off if unused, icicles hidden or (in endless) growing back. */
+  private applyStatics(cfg: PlayCfg): void {
+    if (cfg.cans === 0) for (const c of this.cansT) if (c.state !== 'hidden') this.hideCan(c);
+    for (const t of this.iciclesT) {
+      if (!cfg.icicles && t.state !== 'gone') t.hide?.();
+      else if (cfg.icicles && t.state === 'gone' && this.mode === 'levels') t.regrow?.();
+    }
+  }
+
+  private hideCan(t: Target): void {
+    const img = (t as unknown as { img: Img }).img;
+    this.tweens.killTweensOf(img);
+    img.setVisible(false);
+    t.state = 'hidden';
+  }
+
+  private setWind(w01: number): void {
+    this.windBase = w01 * WIND_MAX * DIFF[this.diff].wind;
+    this.wind = this.windBase;
+    this.mh.wind.setVisible(this.windBase !== 0);
+    this.mh.warrow.setScale(Math.sign(this.windBase) || 1, 1);
+  }
+
+  /** Sideways drift for a throw with pull strength p (longer throws drift more). */
+  private windDrift(p: number): number { return this.wind * (0.45 + 0.55 * p); }
+
+  private padNow(giant: boolean): number { return this.mode === 'normal' ? 0 : DIFF[this.diff].pad + (giant ? 44 : 0); }
+
+  private freePerch(not = -1): number {
+    const used = new Set([...this.crowsT, ...(this.fastCrowT ? [this.fastCrowT] : [])].filter((c) => c.state !== 'hidden').map((c) => c.perch));
+    used.add(not);
+    const free = this.perches().map((_, i) => i).filter((i) => !used.has(i));
+    return free.length ? free[Math.floor(this.rand() * free.length)] : 0;
+  }
+
+  // ════════════════════════════════════ modes: new targets ════════════════════════════════════
+
+  /** A ring target on a little sled sliding across the yard between the picket fence and the near drift. */
+  private makeSled(): void {
+    const z = 1.55;
+    const base = Math.round(groundAt(this.P, z)) + 4;
+    const img = this.add.image(-200, base, 'snowball.sled').setOrigin(0.5, 1).setScale(1 / RES).setDepth(depthAt(z)).setTint(this.ext).setVisible(false);
+    let mv: Phaser.Tweens.Tween | undefined;
+    const t: Target = this.addTarget({
+      id: 'sled', kind: 'sled' as Kind, tag: 'sled' as Tag, z, state: 'hidden' as TState, until: Infinity,
+      box: () => {
+        const cx = img.x + (SLED.cx - SLED.w / 2) * (img.flipX ? -1 : 1), cy = img.y - SLED.h + SLED.cy;
+        return { x: cx - SLED.r - 2, y: cy - SLED.r - 2, w: SLED.r * 2 + 4, h: SLED.r * 2 + 4 };
+      },
+      hit: () => {
+        t.state = 'busy';
+        this.bubble(img.x, img.y - SLED.h - 10, this.tt('m.boom'));
+        this.sfx('thud', { volume: 0.45 });
+        this.sfx('clink', { volume: 0.3, pitch: 0.7 });
+        this.tweens.add({ targets: img, angle: { from: img.flipX ? 12 : -12, to: 0 }, duration: 700, ease: 'Elastic.easeOut' });
+        if (mv) mv.timeScale = 2.6;
+      },
+      leave: () => { /* slides off by itself */ },
+    });
+    t.show = (speedK: number) => {
+      const dir = this.rand() < 0.5 ? 1 : -1;
+      img.setFlipX(dir > 0).setPosition(dir > 0 ? -100 : W + 100, base).setAngle(0).setVisible(true);
+      t.state = 'up';
+      t.until = Infinity;
+      this.sfx('scrape', { volume: 0.18 });
+      mv = this.tweens.add({
+        targets: img, x: dir > 0 ? W + 100 : -100, duration: ((W + 200) / (SLED_SPEED * speedK)) * 1000,
+        onUpdate: () => { img.y = base + Math.sin(img.x * 0.05) * 2; },
+        onComplete: () => { img.setVisible(false); t.state = 'hidden'; mv = undefined; },
+      });
+    };
+    this.sledT = t;
+  }
+
+  /** Endless power-up bubble floating over the yard: giant snowball, triple shot, slow motion, hot tea. */
+  private makePower(): void {
+    const glow = this.add.image(0, 0, 'glow').setBlendMode(Phaser.BlendModes.ADD).setTint(0xbfe6ff).setAlpha(0).setDepth(D.snowman + 1.4);
+    const img = this.add.image(0, 0, 'snowball.pw.giant').setScale(0.5).setDepth(D.snowman + 1.5).setVisible(false);
+    const z = 1.6;
+    const vanish = (popped: boolean) => {
+      this.tweens.killTweensOf([img, glow]);
+      t.state = 'busy';
+      this.tweens.add({ targets: glow, alpha: 0, duration: 250 });
+      this.tweens.add({
+        targets: img, scale: popped ? 0.9 : 0.01, alpha: 0, duration: popped ? 260 : 380, ease: popped ? 'Cubic.easeOut' : 'Back.easeIn',
+        onComplete: () => { img.setVisible(false); t.state = 'hidden'; },
+      });
+    };
+    const t = this.addTarget({
+      id: 'power', kind: 'power' as Kind, tag: 'power' as Tag, z, state: 'hidden' as TState, until: Infinity, power: 'giant' as Power,
+      box: () => ({ x: img.x - 44, y: img.y - 44, w: 88, h: 88 }),
+      hit: () => { this.sparkFx.explode(10, img.x, img.y); this.sfx('pop', { volume: 0.5, pitch: 1.4 }); vanish(true); },
+      leave: () => vanish(false),
+    });
+    t.show = (pi: number) => {
+      t.power = POWERS[pi];
+      const x = 150 + this.rand() * 420, y = groundAt(this.P, z) - 150;
+      img.setTexture(`snowball.pw.${t.power}`).setPosition(x, y).setScale(0.01).setAlpha(1).setVisible(true);
+      glow.setPosition(x, y).setScale(1.1);
+      t.state = 'up';
+      t.until = this.gt + 6500 * DIFF[this.diff].stay;
+      this.tweens.add({ targets: img, scale: 0.5, duration: 420, ease: 'Back.easeOut' });
+      this.tweens.add({ targets: glow, alpha: 0.55, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+      this.tweens.add({ targets: [img, glow], y: y - 14, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.easeInOut', delay: 420 });
+      this.sfx('sparkle', { volume: 0.4 });
+      this.puffFx.explode(6, x, y);
+    };
+    this.powerT = t;
+  }
+
+  private spawnPower(): void {
+    const t = this.powerT;
+    if (!t || t.state !== 'hidden' || this.state !== 'play' || this.mode !== 'endless') return;
+    const opts = POWERS.filter((p) => p !== 'tea' || this.hearts < 3);
+    t.show?.(POWERS.indexOf(opts[Math.floor(this.rand() * opts.length)]));
+  }
+
+  // ════════════════════════════════════ modes: director ════════════════════════════════════
+
+  private directMode(): void {
+    const c = this.cfg;
+    if (this.state !== 'play' || !c) return;
+    const d = DIFF[this.diff], now = this.gt;
+    for (const t of this.targets) if (t.state === 'up' && now >= t.until) t.leave();
+    if (c.cans > 0 && now >= this.nextCan && this.cansT.filter((k) => k.state === 'up').length < c.cans) {
+      const free = this.cansT.filter((k) => k.state === 'hidden');
+      if (free.length) this.showCan(free[Math.floor(this.rand() * free.length)]);
+      this.nextCan = now + 1800;
+    }
+    if (this.mode === 'endless' && c.icicles && now >= this.nextIcicle) {
+      this.iciclesT.find((t) => t.state === 'gone')?.regrow?.();
+      this.nextIcicle = now + 5000;
+    }
+    const poppers = [...this.kidsT, ...this.crowsT, this.snowmanT, this.fastCrowT, this.sledT].filter((t): t is Target => !!t);
+    if (poppers.filter((t) => t.state !== 'hidden').length >= c.budget || now < this.nextSpawn) return;
+    const count = this.mode === 'levels' ? LEVELS[this.level].count : undefined;
+    const opts: Spawn[] = [];
+    const free = (t?: Target) => t?.state === 'hidden';
+    for (const s of c.spawn) {
+      const ok = s === 'kid' ? this.kidsT.some(free) : s === 'crow' ? this.crowsT.some(free)
+        : free(s === 'snowman' ? this.snowmanT : s === 'sled' ? this.sledT : this.fastCrowT);
+      if (!ok) continue;
+      // the level's goal target shows up more often
+      const w = (s === 'kid' ? 2 : 1) + (count?.includes(s as Tag) ? 2 : 0);
+      for (let k = 0; k < w; k++) opts.push(s);
+    }
+    if (!opts.length) return;
+    const pick = opts[Math.floor(this.rand() * opts.length)];
+    const stay = c.stay * d.stay;
+    if (pick === 'kid') {
+      const ks = this.kidsT.filter(free);
+      ks[Math.floor(this.rand() * ks.length)].show?.(stay, this.rand() < c.friend ? 1 : 0);
+    } else if (pick === 'crow') this.crowsT.find(free)?.show?.(this.freePerch(), stay * 1.7);
+    else if (pick === 'snowman') this.snowmanT?.show?.(stay * 1.25);
+    else if (pick === 'sled') this.sledT?.show?.((c.sled ?? 1) * d.speed);
+    else this.fastCrowT?.show?.(this.freePerch(), (1150 * d.stay) / d.speed, 3);
+    this.nextSpawn = now + c.gap * (0.8 + 0.4 * this.rand());
+  }
+
+  // ════════════════════════════════════ modes: throwing & scoring ════════════════════════════════════
+
+  private throwMode(a: Aim): void {
+    this.packed = false;
+    this.throws++;
+    const from = { x: this.handBall.x, y: this.handBall.y };
+    this.handBall.setVisible(false).setScale(0).setPosition(this.hand.x, this.hand.y);
+    const giant = this.giantLeft > 0, triple = !giant && this.tripleLeft > 0;
+    if (giant) this.giantLeft--;
+    if (triple) this.tripleLeft--;
+    const offs = triple ? [-95, 0, 95] : [0];
+    const gid = ++this.groupSeq;
+    this.groups.set(gid, { left: offs.length, hit: false, friend: false });
+    for (const o of offs) {
+      const x = clamp(a.x + o, 24, W - 24), wx = this.windDrift(a.p), lx = x + wx;
+      const s = this.classify(lx, a.y, this.padNow(giant));
+      const img = this.flyPool.find((b) => !b.visible) ?? this.flyPool[0];
+      img.setVisible(true).setDepth(D.fly).setAlpha(1).setPosition(from.x, from.y);
+      this.flying.push({
+        img, start: this.gt, dur: flightMs(a.p), spin: (this.rand() - 0.5) * 900, over: s.kind === 'over', g: gid, giant, wx,
+        f: { x0: from.x, y0: from.y, x1: lx, y1: a.y, z1: this.zOf(s, a.y), lift: liftFor(from.y, a.y) },
+      });
+    }
+    this.sfx('whoosh', { volume: giant ? 0.55 : 0.4, pitch: (giant ? 0.8 : 1.1) - a.p * 0.2 });
+    if (triple) this.sfx('whoosh', { volume: 0.25, pitch: 1.4 });
+    this.syncPile();
+    if (this.kid) {
+      this.kid.lookAt(a.x < this.kid.x ? this.kid.x - 10 : W);
+      this.tweens.add({ targets: this.kid, y: H - 162, duration: 110, yoyo: true, ease: 'Sine.easeOut' });
+    }
+    this.setHint('');
+    this.updateModeHud();
+  }
+
+  private landMode(fl: Flying): void {
+    const { x1: x, y1: y } = fl.f;
+    const grp = this.groups.get(fl.g ?? -1);
+    if (fl.over) this.sfx('snowstep', { volume: 0.12, pitch: 0.8 });
+    else if (this.state !== 'play') this.surfaceFx(x, y);
+    else {
+      const pad = this.padNow(!!fl.giant);
+      const hit: Target[] = [];
+      if (fl.giant) {
+        // a giant ball can bowl over up to 3 targets at once
+        for (const t of this.targets) {
+          if (t.state !== 'up') continue;
+          const b = t.box();
+          if (b.h > 4 && inRect({ x: b.x - pad, y: b.y - pad, w: b.w + 2 * pad, h: b.h + 2 * pad }, x, y)) hit.push(t);
+        }
+        hit.sort((p, q) => p.z - q.z).splice(3);
+        this.puffFx.explode(14, x, y);
+        this.cameras.main.shake(140, 0.004);
+      } else {
+        const s = this.classify(x, y, pad);
+        if (s.kind === 'target') hit.push(s.t);
+      }
+      if (!hit.length) this.surfaceFx(x, y);
+      for (const t of hit) {
+        if (t.friend) { if (grp) grp.friend = true; this.friendHit(t, x, y); } else { if (grp) grp.hit = true; this.modeHit(t, x, y); }
+      }
+    }
+    if (grp && --grp.left <= 0) {
+      this.groups.delete(fl.g!);
+      this.resolveThrow(grp.hit, grp.friend);
+    }
+  }
+
+  private surfaceFx(x: number, y: number): void {
+    const s = this.classify(x, y);
+    if (s.kind === 'surface') {
+      this.splat(x, y, s.z, s.depth, s.ground);
+      this.puffFx.explode(s.ground ? 7 : 5, x, y);
+      this.sfx(s.ground ? 'splat' : 'thud', { volume: s.ground ? 0.3 : 0.25, pitch: 1.1 - (s.z - 1) * 0.1 });
+    } else this.sfx('snowstep', { volume: 0.12, pitch: 0.8 });
+  }
+
+  private modeHit(t: Target, x: number, y: number): void {
+    this.hits++;
+    this.combo++;
+    this.bestCombo = Math.max(this.bestCombo, this.combo);
+    const tag = t.tag ?? (t.kind as Tag);
+    this.puffFx.explode(8, x, y);
+    this.sparkFx.explode(6, x, y);
+    this.sfx('splat', { volume: 0.35 });
+    t.hit(x, y);
+    if (this.mode === 'levels') {
+      const L = LEVELS[this.level];
+      if (L.goal === 'combo') this.got = Math.max(this.got, this.combo);
+      else if (!L.count || L.count.includes(tag)) this.got++;
+      this.float(x, y - 20, L.goal === 'combo' ? this.tt('combo', { n: this.combo }) : `${Math.min(this.got, this.need)}/${this.need}`, FOCAL.gold, 40);
+      if (this.combo >= 2) this.sfx('ding', { volume: 0.22, pitch: 1 + Math.min(this.combo, 6) * 0.08 });
+      this.updateModeHud(true);
+      if (this.got >= this.need && !this.result) {
+        this.result = 'win';
+        this.state = 'ending';
+        this.time.delayedCall(500, () => this.endLevel());
+      }
+      return;
+    }
+    // endless: points × combo multiplier
+    const m = multOf(this.combo), before = multOf(this.combo - 1);
+    const pts = POINTS[tag] * m;
+    this.score += pts;
+    this.waveHits++;
+    this.float(x, y - 20, `+${pts}`, FOCAL.gold, 40);
+    if (m > before) {
+      this.time.delayedCall(180, () => this.float(x, y - 75, this.tt('m.mult', { n: m }), 0xffe9a8, 36));
+      this.sfx('ding', { volume: 0.3, pitch: 1 + m * 0.1 });
+      this.juice.sparkle(this.mh.mult.x, this.mh.mult.y, FOCAL.gold, 6);
+    }
+    if (t.kind === 'power') this.applyPower((t as Target & { power: Power }).power, x, y);
+    if (this.combo > 0 && this.combo % 6 === 0) this.time.delayedCall(600, () => this.spawnPower());
+    this.updateModeHud(true);
+    if (this.waveHits === waveNeed(this.wave)) this.time.delayedCall(450, () => { if (this.state === 'play') this.nextWave(); });
+  }
+
+  private friendHit(t: Target, x: number, y: number): void {
+    this.combo = 0;
+    this.puffFx.explode(8, x, y);
+    this.sfx('splat', { volume: 0.3 });
+    this.sfx('wrong', { volume: 0.35 });
+    t.hit(x, y);
+    if (this.mode === 'levels') {
+      if (!this.result) { this.result = 'friend'; this.state = 'ending'; this.time.delayedCall(900, () => this.endLevel()); }
+    } else this.loseHeart();
+  }
+
+  /** Called once per throw (all balls of a triple shot landed). */
+  private resolveThrow(hit: boolean, friend: boolean): void {
+    if (hit) this.missStreak = 0;
+    else {
+      this.combo = 0;
+      if (!friend && this.mode === 'endless' && this.state === 'play') {
+        this.missStreak++;
+        const need = this.fast ? 2 : DIFF[this.diff].streak;
+        if (this.missStreak >= need) { this.missStreak = 0; this.loseHeart(); }
+        else if (this.missStreak === need - 1 && this.hearts > 0) this.juice.wobble(this.mh.hearts[this.hearts - 1], 14);
+      }
+    }
+    this.updateModeHud();
+    if (this.mode === 'levels' && this.state === 'play' && this.throws >= this.ballLimit && !this.flying.some((f) => !f.friendly)) {
+      this.result = 'balls';
+      this.state = 'ending';
+      this.time.delayedCall(400, () => this.endLevel());
+    }
+  }
+
+  private loseHeart(): void {
+    if (this.hearts <= 0 || this.state !== 'play') return;
+    this.hearts--;
+    const h = this.mh.hearts[this.hearts];
+    this.tweens.killTweensOf(h);
+    h.setAngle(0);
+    h.setScale(0.55);
+    this.tweens.add({ targets: h, scale: 0.9, duration: 140, yoyo: true, ease: 'Sine.easeOut' });
+    this.juice.puff(h.x, h.y, 0xff9aa8, 8);
+    this.cameras.main.shake(200, 0.006);
+    this.sfx('wrong', { volume: 0.4, pitch: 0.8 });
+    this.float(W / 2, this.fenceTop - 40, this.tt('m.heart'), 0xff8a9a, 46);
+    this.updateModeHud();
+    if (this.hearts <= 0) {
+      this.state = 'ending';
+      this.time.delayedCall(700, () => this.gameOver());
+    }
+  }
+
+  private applyPower(p: Power, x: number, y: number): void {
+    this.float(x, y - 60, this.tt(`p.${p}`), 0xbfe6ff, 34);
+    this.sfx('magic', { volume: 0.45 });
+    this.juice.sparkle(x, y, 0xbfe6ff, 12);
+    if (p === 'giant') { this.giantLeft = 3; this.tripleLeft = 0; }
+    else if (p === 'triple') { this.tripleLeft = 3; this.giantLeft = 0; }
+    else if (p === 'slow') {
+      this.slowLeft = 6000;
+      this.tweens.timeScale = 0.5;
+      this.time.timeScale = 0.5;
+      this.tweens.killTweensOf(this.mh.slow);
+      this.tweens.add({ targets: this.mh.slow, alpha: 1, duration: 200 });
+    } else {
+      if (this.hearts < 3) {
+        const h = this.mh.hearts[this.hearts];
+        this.hearts++;
+        this.tweens.add({ targets: h, scale: { from: 0.2, to: 0.55 }, duration: 420, ease: 'Back.easeOut' });
+        this.puffFx.explode(6, h.x, h.y - 20);
+      } else this.score += 50;
+      this.sfx('pour', { volume: 0.3 });
+    }
+    this.updateModeHud();
+  }
+
+  /** Per frame (cheap): slow-mo countdown, gusts, level clock. `dt` is real time. */
+  private tickMode(dt: number): void {
+    if (this.slowLeft > 0) {
+      this.slowLeft -= dt;
+      if (this.slowLeft <= 0) {
+        this.slowLeft = 0;
+        this.tweens.timeScale = 1;
+        this.time.timeScale = 1;
+        this.tweens.add({ targets: this.mh.slow, alpha: 0, duration: 400 });
+      }
+    }
+    if (this.cfg?.gust && this.windBase) {
+      const k = 0.55 + 0.45 * Math.sin(this.gt / 1100);
+      this.wind = this.windBase * k;
+      this.mh.warrow.setScale(Math.sign(this.windBase) * (0.6 + 0.5 * k), 0.6 + 0.5 * k);
+    }
+    if (this.mode === 'levels' && this.state === 'play' && this.levelEnd) {
+      const left = this.levelEnd - this.gt, sec = Math.max(0, Math.ceil(left / 1000));
+      if (sec !== this.lastSec) {
+        this.lastSec = sec;
+        this.mh.sub.setText(`⏱ ${sec}`).setColor(hex(sec <= 5 ? 0xff9a9a : FOCAL.snow));
+        if (sec <= 5 && sec > 0) { this.sfx('tick', { volume: 0.3 }); this.juice.pop(this.mh.sub, 0.2); }
+      }
+      if (left <= 0 && !this.flying.some((f) => !f.friendly)) {
+        this.result = 'time';
+        this.state = 'ending';
+        this.endLevel();
+      }
+    }
+  }
+
+  // ════════════════════════════════════ modes: endings ════════════════════════════════════
+
+  private leaveAll(): void {
+    this.hidePreview();
+    this.down = null;
+    for (const t of this.targets) if (t.state === 'up' && t.kind !== 'icicle' && t.kind !== 'can') t.leave();
+  }
+
+  private endLevel(): void {
+    this.state = 'ending';
+    this.leaveAll();
+    const won = this.result === 'win';
+    const flakes = flakesOf(won, this.hits, this.throws);
+    const acc = this.throws ? Math.round((this.hits / this.throws) * 100) : 0;
+    if (won) {
+      const lv = this.prog.lv[this.diff];
+      lv[this.level] = Math.max(lv[this.level], flakes);
+      this.saveProgress();
+      this.sessQ = Math.max(this.sessQ, levelQuality(this.level, flakes, this.diff));
+      this.kid?.lookAt(this.kid.x);
+      this.kid?.cheer();
+      this.sfx('magic', { volume: 0.4 });
+    }
+    const last = this.level >= LEVELS.length - 1;
+    this.time.delayedCall(won ? 900 : 500, () => {
+      const buttons: { key: string; text: string; fill: number; onTap: () => void }[] = [{ key: 'again', text: this.tt('m.again'), fill: FOCAL.tangerine, onTap: () => this.restartWith('levels', this.level) }];
+      if (won && !last) buttons.push({ key: 'next', text: this.tt('m.next'), fill: FOCAL.pine, onTap: () => this.restartWith('levels', this.level + 1) });
+      buttons.push({ key: 'levels', text: this.tt('m.levels'), fill: 0x3f6fb0, onTap: () => this.restartWith('levels') });
+      const r = resultCard(this, {
+        head: won ? this.tt('m.win') : this.tt('m.lose'),
+        lines: won ? [this.tt('m.acc', { n: acc }), this.tt(`lv.${LEVELS[this.level].key}`)] : [this.tt(`m.lose.${this.result}`), this.tt('m.acc', { n: acc })],
+        flakes, buttons,
+      }, (x, y, c) => this.juice.sparkle(x, y, c, 10));
+      this.menu = r.c; this.ui = r.ui;
+      this.state = 'done';
+    });
+  }
+
+  private gameOver(): void {
+    if (this.state === 'done') return;
+    this.state = 'ending';
+    this.leaveAll();
+    this.slowLeft = Math.min(this.slowLeft, 1);
+    const rec = this.saveBest();
+    this.time.delayedCall(800, () => {
+      if (rec) { this.kid?.cheer(); this.juice.sparkle(W / 2, H / 2 - 120, FOCAL.gold, 16); }
+      const r = resultCard(this, {
+        head: this.tt('m.over'), big: String(this.score), record: rec ? this.tt('m.record') : undefined,
+        lines: [this.tt('m.waveN', { n: this.wave }), this.tt('m.best', { n: this.prog.best[this.diff] })],
+        buttons: [
+          { key: 'again', text: this.tt('m.again'), fill: FOCAL.tangerine, onTap: () => this.restartWith('endless') },
+          { key: 'done', text: this.tt('m.done'), fill: FOCAL.pine, onTap: () => this.exitToHub() },
+        ],
+      }, (x, y, c) => this.juice.sparkle(x, y, c, 10));
+      this.menu = r.c; this.ui = r.ui;
+      this.state = 'done';
+    });
+  }
+
+  /** Endless: save the best score; true on a new record. Also folds the run into the session quality. */
+  private saveBest(): boolean {
+    const rec = this.score > this.prog.best[this.diff];
+    if (rec) this.prog.best[this.diff] = this.score;
+    this.saveProgress();
+    this.sessQ = Math.max(this.sessQ, endlessQuality(this.score, this.diff));
+    return rec;
+  }
+
+  /**
+   * Leaving a mode session pays through the normal rules exactly once: the best quality of this visit goes to
+   * ChoreScene.complete() (stars once per day, a replay only pays the improvement). Nothing earned → just leave.
+   */
+  protected exitToHub(): void {
+    if (this.mode !== 'normal' && !this.paid) {
+      if (this.mode === 'endless' && this.state === 'play' && this.score > 0) this.saveBest();
+      if (this.sessQ > 0) {
+        this.paid = true;
+        this.state = 'done';
+        this.leaveAll();
+        this.closeMenu();
+        this.complete({ quality: this.sessQ });
+        return;
+      }
+    }
+    super.exitToHub();
+  }
+
+  // ════════════════════════════════════ modes: HUD ════════════════════════════════════
+
+  private buildModeHud(): void {
+    const R = this.rows;
+    const style = { fontFamily: FONT_UI, fontSize: '32px', color: hex(FOCAL.snow), fontStyle: 'bold' };
+    const bg = (w: number, h: number) => {
+      const g = this.add.graphics();
+      g.fillStyle(FOCAL.ink, 0.55);
+      g.fillRoundedRect(-w / 2, -h / 2, w, h, h / 2);
+      return g;
+    };
+    const box = this.add.container(R.right - 130, R.top + 38).setDepth(D.hud).setVisible(false);
+    const icon = this.add.image(-92, 0, 'snowball.ring').setScale(0.3).setTint(FOCAL.gold);
+    const main = this.add.text(-66, 1, '', style).setOrigin(0, 0.5);
+    box.add([bg(260, 76), icon, main]);
+    const subBox = this.add.container(R.right - 130, R.top + 116).setDepth(D.hud).setVisible(false);
+    const sub = this.add.text(0, 1, '', { ...style, fontSize: '28px' }).setOrigin(0.5);
+    subBox.add([bg(190, 60), sub]);
+    const hearts = [0, 1, 2].map((i) => this.add.image(R.right - 182 + i * 52, R.top + 116, 'snowball.heart').setScale(0.55).setDepth(D.hud).setVisible(false));
+    const mult = this.add.text(R.right - 130, R.top + 172, '', {
+      fontFamily: FONT_ROUND, fontSize: '40px', color: hex(FOCAL.gold), fontStyle: 'bold', stroke: hex(FOCAL.ink), strokeThickness: 6,
+    }).setOrigin(0.5).setDepth(D.hud).setVisible(false);
+    const wind = this.add.container(W / 2, R.top + 38).setDepth(D.hud).setVisible(false);
+    const a = this.add.graphics();
+    a.fillStyle(0xdff0ff, 1); a.fillRoundedRect(-30, -5, 48, 10, 5); a.fillTriangle(14, -15, 36, 0, 14, 15);
+    a.fillStyle(0xdff0ff, 0.5); a.fillRoundedRect(-48, -17, 24, 6, 3); a.fillRoundedRect(-44, 11, 20, 6, 3);
+    const warrow = this.add.container(0, -8, [a]);
+    wind.add([bg(170, 76), warrow, this.add.text(0, 24, this.tt('m.wind'), { fontFamily: FONT_UI, fontSize: '20px', color: hex(0xdff0ff) }).setOrigin(0.5)]);
+    this.tweens.add({ targets: a, x: 6, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    const slow = this.add.rectangle(W / 2, H / 2, W, H, 0x9fd0ff, 0.16).setAlpha(0).setDepth(1985);
+    const pw = this.add.container(W - 96, this.fortTop - 118).setDepth(D.hud - 1).setVisible(false);
+    const pwIcon = this.add.image(0, 0, 'snowball.pw.giant').setScale(0.42);
+    const pwN = this.add.text(30, 22, '', { ...style, fontSize: '26px', stroke: hex(FOCAL.ink), strokeThickness: 5 }).setOrigin(0.5);
+    pw.add([pwIcon, pwN]);
+    this.mh = { box, icon, main, subBox, sub, hearts, mult, wind, warrow, slow, pw, pwIcon, pwN };
+  }
+
+  private updateModeHud(pop = false): void {
+    const m = this.mh;
+    if (this.mode === 'levels') {
+      m.main.setText(`${Math.min(this.got, this.need)} / ${this.need}`);
+      if (!this.levelEnd && this.ballLimit !== Infinity) m.sub.setText(`● ${Math.max(0, this.ballLimit - this.throws)}`);
+    } else if (this.mode === 'endless') {
+      m.main.setText(String(this.score));
+      m.hearts.forEach((h, i) => h.setTint(i < this.hearts ? 0xffffff : 0x4a5266).setAlpha(i < this.hearts ? 1 : 0.55));
+      const k = multOf(this.combo);
+      m.mult.setVisible(k > 1).setText(`×${k}`);
+    }
+    if (pop) this.juice.pop(m.main, 0.25);
+    const n = this.giantLeft || this.tripleLeft;
+    m.pw.setVisible(n > 0);
+    if (n > 0) { m.pwIcon.setTexture(this.giantLeft ? 'snowball.pw.giant' : 'snowball.pw.triple'); m.pwN.setText(`×${n}`); }
+  }
+
   // ════════════════════════════════════ tests ════════════════════════════════════
 
   private exposeDebug(): void {
@@ -941,9 +1715,23 @@ export default class SnowballScene extends ChoreScene {
     (window as unknown as { __snowball?: unknown }).__snowball = {
       info: () => ({
         state: scene.state,
+        mode: scene.mode,
+        diff: scene.diff,
+        ui: { ...scene.ui },
+        level: scene.mode === 'levels' ? {
+          idx: scene.level, need: scene.need, got: scene.got, result: scene.result,
+          timeLeft: scene.levelEnd ? Math.max(0, Math.round(scene.levelEnd - scene.gt)) : -1,
+          ballsLeft: scene.ballLimit === Infinity ? -1 : scene.ballLimit - scene.throws, wind: Math.round(scene.wind),
+        } : null,
+        endless: scene.mode === 'endless' ? {
+          score: scene.score, hearts: scene.hearts, wave: scene.wave, mult: multOf(scene.combo), missStreak: scene.missStreak,
+          giant: scene.giantLeft, triple: scene.tripleLeft, slow: Math.round(scene.slowLeft), wind: Math.round(scene.wind),
+        } : null,
+        progress: scene.prog,
+        sessionQuality: scene.sessQ,
         throws: scene.throws,
         hits: scene.hits,
-        left: ROUND_BALLS - scene.throws,
+        left: scene.ballLimit === Infinity ? -1 : scene.ballLimit - scene.throws,
         combo: scene.combo,
         packed: scene.packed,
         flying: scene.flying.filter((f) => !f.friendly).length,
@@ -954,7 +1742,7 @@ export default class SnowballScene extends ChoreScene {
         targets: scene.targets.filter((t) => t.state === 'up').map((t) => {
           const b = t.box();
           return {
-            id: t.id, kind: t.kind, z: t.z, x: Math.round(b.x + b.w / 2), y: Math.round(b.y + b.h / 2), w: Math.round(b.w), h: Math.round(b.h),
+            id: t.id, kind: t.kind, tag: t.tag ?? t.kind, friend: !!t.friend, z: t.z, x: Math.round(b.x + b.w / 2), y: Math.round(b.y + b.h / 2), w: Math.round(b.w), h: Math.round(b.h),
             timeLeft: t.until === Infinity ? -1 : Math.round(t.until - scene.gt),
           };
         }),
@@ -964,6 +1752,10 @@ export default class SnowballScene extends ChoreScene {
         const d = pullFor(scene.aimCfg, x, y);
         return { from: [scene.pileTouch.x, scene.pileTouch.y], to: [scene.pileTouch.x + d.dx, scene.pileTouch.y + d.dy] };
       },
+      /** jump into a mode (restarts the scene): start('levels', 0) · start('levels') → grid · start('endless') */
+      start: (mode: Mode, level?: number, diff?: Diff) => scene.scene.restart({ mode, level, diff: diff ?? scene.diff, sessQ: scene.sessQ }),
+      /** endless: grant a power-up right now */
+      power: (p: Power) => scene.applyPower(p, W / 2, H / 2),
     };
   }
 }
