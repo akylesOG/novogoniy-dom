@@ -1,6 +1,5 @@
 import type { ChoreDef } from '../../core/registry';
 import { store } from '../../core/save';
-import { defaultStars } from '../../core/stars';
 import { D } from '../../scenes/hub/house';
 import type { HubLayout } from '../../scenes/hub/layout';
 import { hubRect } from '../../scenes/hub/layout';
@@ -9,7 +8,7 @@ import { paintHubPlate, type Kind } from './art';
 import { steam } from './kit';
 import strings from './i18n';
 
-/** Pelmeni (and, from the 3rd time, cherry vareniki). Daily; see README.md. */
+/** Pelmeni, potato dumplings and cherry vareniki. Daily; see README.md. */
 const def: ChoreDef = {
   id: 'pelmeni',
   room: 'kitchen',
@@ -18,7 +17,8 @@ const def: ChoreDef = {
   order: 15,
   scene: PelmeniScene,
   strings,
-  stars: (r) => defaultStars(r, 150),
+  // quality = weighted marks (dough, rolling, filling, shaping, boiling, serving); no time pressure
+  stars: (r) => (r.quality >= 0.8 ? 3 : r.quality >= 0.55 ? 2 : 1),
   resets: 'daily',
   /** A steaming plate on the stove's hearth shelf (шесток) until the daily reset. */
   hubDraw: (scene, layout) => {

@@ -1,34 +1,30 @@
 # Pelmeni (`pelmeni`)
 
-Kitchen chore, order 15, resets daily, par 150 s (`defaultStars(r, 150)`).
-Hub: when done today a small steaming plate (`pelmeni.hub.*`, painted in `hubDraw`) sits on the stove's hearth
-shelf; the hotspot (`hubRect('pelmeni')`) is the lower part of the stove.
+Kitchen chore, order 15, resets daily, 3–4 minutes. Hub: when done today a steaming plate (`pelmeni.hub.*`) sits on
+the stove's hearth shelf. Granny stands behind the table and comments in speech bubbles.
 
-## Steps & gestures
-0. *(3rd run on)* **Choose** — two cards: pelmeni or cherry vareniki (tap). "Новое!" tag on vareniki the first time.
-1. **Knead** — circle a finger in the enamel bowl (`stir`, 3 turns) or tap/press the dough; the shaggy floury lump
-   turns into a smooth ball (`squish`, flour puffs).
-2. **Roll** — swipe up and down over the board: the rolling pin follows the finger, the sheet grows (`roll`).
-3. **Cut** — tap the sheet: the faceted glass presses down and a circle pops out (6 circles). Tapping where it
-   would overlap a cut → wobble + hint (quality). The circles then settle into a 3×2 grid.
-4. **Fill** — tap a circle (or drag from the bowl onto it): a spoonful of mince (cherries) arcs onto it.
-   *(2nd run on)* **Lucky coin** — drag the coin onto any filled circle ("Новое!" banner the first time).
-5. **Fold & pinch** — swipe across a circle to fold it in half, then tap it: pelmeni bend their corners together,
-   vareniki get a crimped edge.
-6. **Boil** — drag each dumpling into the pot on the hot plate (bubbles, steam), stir one gentle circle, wait:
-   they float up one by one; tap floating ones to fish them out with the slotted spoon onto the plate (tapping
-   one still under water → "not yet"). Tap the sour cream jar, then the dill (vareniki: the sugar bowl).
-   *(lucky run)* Tap dumplings on the plate to find the coin.
+## Steps (`step` / `sub` in `window.__pelmeni()`)
+0. `choose` *(2nd run on)* — pick a filling card.
+1. `pour` — **hold** the flour bag / water jug to pour by eye (moisture = water / flour, ideal 0.5 ± 0.09), then circle
+   in the bowl. At 30 % the dough shows its character: too sticky / dry stops the kneading until it is fixed.
+2. Roll — the sheet is a 5×4 thickness grid; the pin thins cells under it. Done when every cell ≤ 0.52; cells < 0.2 are thin.
+3. Cut — tap 6 circles. A thin spot tears (patched, cut again).
+4. `season` tap ingredients by the recipe card, tap the spoon to taste (over → tap the bowl to dilute) → `mix` stir →
+   `fill` tap circles → `hide` drag a coin / pepper / wish into one or more dumplings.
+5. `learn` guided gesture per new shape → `free` shape chips → `speed` 24 s round with a combo counter. All gestures are
+   `GESTURE` polylines run by `trace()`; two speed-round dumplings join the pot, the rest "go to the frosty balcony".
+6. `salt` 3 pinches → `heat` → `drop` tap or drag → `cook` / `scoop`: stir against the stick meter (full = two clump),
+   scoop floating ones; 12 s after surfacing they burst.
+7. `top` drag cream or butter to the middle → `sprinkle` dill (sugar) evenly → `eat` feed the family until every surprise
+   is found → `marks` granny's gradebook → 8 result card.
 
 ## Quality
-`quality = clamp(1 − 0.06 · wrongs, 0.4, 1)` — wrongs = overlapping cuts.
+Weighted marks: dough .15, roll .15, fill .15, shape .2, boil .2, plate .15. ≥ 0.8 ★★★, ≥ 0.55 ★★, else ★. Time does not count.
 
-## Replay variants (by `store.chore('pelmeni').timesDone` before the run)
-- 0: classic pelmeni.
-- 1: + lucky coin (banner "Новое! Счастливый пельмень с монеткой").
-- 2+: pick pelmeni or cherry vareniki (+ coin). Saved state: `{ servedOn, kind, lucky }`.
+## Unlocks (by `timesDone`)
+Fillings: meat 0, potato 1, cherry 2. Shapes: ring + half-moon 0, ushki 1, pouch 3.
+Saved state: `{ servedOn, kind, lucky, filling?, learned?, bestCombo?, finds? }` (v1 saves had the first three only).
 
 ## Test
-`node scripts/e2e/pelmeni.mjs [--lang en] [--time 22:00]` — plays the chore twice (2nd run = lucky coin), then a
-third run picking vareniki; screenshots `tests/shots/e2e/pelmeni-*.png`. `window.__pelmeni()` exposes the step,
-sub-state and target coordinates.
+`node scripts/e2e/pelmeni.mjs [--lang en] [--time 22:00] [--runs 3]`. URL: `?pelFast=1` short timers, nothing overcooks;
+`?pelAll=1` everything unlocked. `kit.ts` is shared with pryaniki.
