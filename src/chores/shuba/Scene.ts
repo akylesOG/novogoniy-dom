@@ -3,8 +3,12 @@ import { ChoreScene } from '../../core/ChoreScene';
 import { audio } from '../../core/audio';
 import { dayKey } from '../../core/clock';
 import { drawPath, makeDraggable, swipe, type Pt, type Rect } from '../../core/input';
+import { store } from '../../core/save';
 import { FOCAL, FONT_TITLE, FONT_UI, H, W, hex, lerpColor } from '../../core/style';
+import { pill, type Pill } from '../../core/ui';
 import { addKitchen, kitchenLook, polishTextures } from '../_shared/kitchen';
+import { Granny, showRecipe } from '../olivier/cook';
+import { bakeShubaArt, CARD, METER_W } from './art';
 import beetUrl from './assets/beet.svg?url';
 import boardUrl from './assets/board.svg?url';
 import bowlUrl from './assets/bowl.svg?url';
@@ -22,13 +26,14 @@ import spoonUrl from './assets/spoon.svg?url';
 
 /**
  * Herring under a fur coat (селёдка под шубой).
- * grate potato/carrot/beet/egg → chop herring/onion → stack the layers by the recipe card
- * (drag bowls, squeeze mayo) → smooth the top, sprinkle egg, dill, draw a mayo snowflake → cut a slice.
+ * recipe card → grate on the box grater (mind the knuckles!) → chop herring/onion → stack the layers by the card, spreading
+ * each one evenly → smooth the top, sprinkle egg, dill, draw a mayo snowflake → cut: the cross-section shows what was
+ * really built (wrong order, hills, thin mayo included) and Grandma comments on it.
  * All SVGs are loaded at 2× and displayed at 0.5× (see `S`).
  */
 
-type ItemId = 'potato' | 'carrot' | 'beet' | 'egg' | 'herring' | 'onion';
-type LayerId = 'herring' | 'onion' | 'potato' | 'mayo' | 'carrot' | 'beet';
+type ItemId = 'potato' | 'carrot' | 'beet' | 'egg' | 'herring' | 'onion' | 'apple';
+type LayerId = ItemId | 'mayo';
 
 interface Pal { main: number; shade: number; light: number }
 const COL: Record<ItemId | 'mayo', Pal> = {
@@ -36,18 +41,23 @@ const COL: Record<ItemId | 'mayo', Pal> = {
   carrot: { main: 0xf28c28, shade: 0xc9661a, light: 0xffb35c },
   beet: { main: FOCAL.beet, shade: 0x76203f, light: 0xc45282 },
   egg: { main: 0xfbf7ec, shade: 0xe2d7bd, light: 0xf7c948 },
+  apple: { main: 0xf0ecc0, shade: 0xc8cc84, light: 0xfffde2 },
   herring: { main: 0xd89a96, shade: 0xb06a68, light: 0xb9c6d6 },
   onion: { main: 0xf3ecf6, shade: 0xd2bde0, light: 0xffffff },
   mayo: { main: FOCAL.mayo, shade: 0xe8d6a8, light: 0xffffff },
 };
 
-const RECIPE: LayerId[] = ['herring', 'onion', 'potato', 'mayo', 'carrot', 'mayo', 'beet', 'mayo'];
-const THICK: Record<LayerId, number> = { herring: 18, onion: 12, potato: 22, mayo: 8, carrot: 18, beet: 22 };
-const GRATE: ItemId[] = ['potato', 'carrot', 'beet', 'egg'];
+const RECIPE: LayerId[] = ['herring', 'onion', 'potato', 'mayo', 'carrot', 'mayo', 'egg', 'mayo', 'beet', 'mayo'];
+const THICK: Record<LayerId, number> = { herring: 16, onion: 10, potato: 20, mayo: 7, carrot: 16, beet: 20, egg: 14, apple: 12 };
 const CHOP: ItemId[] = ['herring', 'onion'];
-const ROW: ItemId[] = ['potato', 'carrot', 'beet', 'egg', 'herring', 'onion'];
-const STROKES = 7;
-const STROKE_LEN = 85;
+/** Shred "ticks" per vegetable and how far it must slide along the blades (units). */
+const STROKES = 12;
+const NEED_TRAVEL = 1900;
+/** Columns of a layer's height profile. */
+const COLS = 15;
+/** Replays (timesDone > 0) rotate through Grandma's special requests. */
+const VARIANTS = ['classic', 'ruby', 'apple', 'tree'] as const;
+type Variant = (typeof VARIANTS)[number];
 const CUTS = 6;
 const TOP_PINK = 0xe59bba;
 
@@ -58,10 +68,6 @@ const S = 0.5;
 const RX = 132;
 const RY = 40;
 const BASE_Y = 0;
-
-const ICON: Record<LayerId, string> = {
-  herring: 'shuba.herring', onion: 'shuba.onion', potato: 'shuba.potato', mayo: 'shuba.mayo', carrot: 'shuba.carrot', beet: 'shuba.beet',
-};
 
 interface Seed { u: number; v: number; a: number; len: number; c: number; rank: number }
 interface Bowl {
@@ -74,7 +80,7 @@ interface Bowl {
   home: Pt;
 }
 interface Speck { u: number; t: number; c: number; w: number }
-interface Layer { id: LayerId; grow: number; side: Speck[]; top: Speck[] }
+interface Layer { id: LayerId; grow: number; side: Speck[]; top: Speck[]; prof: number[]; ok: boolean }
 interface CardEntry { glow: Phaser.GameObjects.Graphics; icon: Phaser.GameObjects.Image; tick: Phaser.GameObjects.Text; text: Phaser.GameObjects.Text }
 
 type DragObj = Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform & Phaser.GameObjects.Components.Depth;
@@ -126,6 +132,22 @@ export default class ShubaScene extends ChoreScene {
   // quality
   private wrong = 0;
   private mayoCov: number[] = [];
+  private evens: number[] = [];
+  private mistakes = 0;
+  private fingers = 0;
+  private verdictKey = '';
+
+  // variant & flow
+  private variant: Variant = 'classic';
+  private recipe: LayerId[] = RECIPE;
+  private grateList: ItemId[] = [];
+  private row: ItemId[] = [];
+  private used: ('' | 'ok' | 'bad' | 'skip')[] = [];
+  private insist = '';
+  private finishing = false;
+  private fast = false;
+  private sub = '';
+  private startAt = { x: 0, y: 0 };
 
   constructor() { super('shuba'); }
 
@@ -142,11 +164,23 @@ export default class ShubaScene extends ChoreScene {
     audio.playMusic('kitchen');
     this.layers = []; this.bowls.clear(); this.entries = []; this.dill = []; this.cells = [];
     this.wrong = 0; this.mayoCov = []; this.layerIdx = 0; this.busy = false; this.smoothP = 0; this.stains = 0;
+    this.evens = []; this.mistakes = 0; this.fingers = 0; this.verdictKey = ''; this.insist = ''; this.finishing = false; this.sub = ''; this.knife = undefined;
+    const q = new URLSearchParams(location.search);
+    this.fast = q.get('shubaFast') === '1';
+    const done = store.chore('shuba').timesDone;
+    this.variant = VARIANTS.find((v) => v === q.get('shubaVar')) ?? (done > 0 ? VARIANTS[1 + ((done - 1) % (VARIANTS.length - 1))] : 'classic');
+    const apple = this.variant === 'apple';
+    this.recipe = [...RECIPE];
+    if (apple) this.recipe.splice(5, 0, 'apple');
+    this.grateList = apple ? ['potato', 'carrot', 'egg', 'apple', 'beet'] : ['potato', 'carrot', 'egg', 'beet'];
+    this.row = [...this.grateList, ...CHOP];
+    this.used = this.recipe.map(() => '');
     this.topY = BASE_Y; this.lastMayo = null; this.lastSqueak = 0;
     this.rng = new Phaser.Math.RandomDataGenerator(['shuba']);
 
     polishTextures(this, ['beet', 'board', 'carrot', 'dill', 'egg', 'grater', 'herring', 'knife', 'mayo', 'onion', 'potato', 'spoon'].map((k) => `shuba.${k}`), { relief: true });
     polishTextures(this, ['bowl', 'plate'].map((k) => `shuba.${k}`));
+    bakeShubaArt(this);
     this.T = addKitchen(this).tableY;
     this.B = Math.round(H * 0.9);
     this.gx = 270;
@@ -166,9 +200,9 @@ export default class ShubaScene extends ChoreScene {
     kitchenLook(this);
     (window as unknown as Record<string, unknown>).__shubaInfo = () => this.info();
 
-    const jump = new URLSearchParams(location.search).get('shuba');
-    if (jump === 'chop' || jump === 'layers' || jump === 'finish') this.jumpTo(jump);
-    else this.startGrate(0);
+    const jump = q.get('shuba');
+    if (jump === 'chop' || jump === 'layers' || jump === 'finish' || jump === 'mess') this.jumpTo(jump);
+    else this.startRecipe();
   }
 
   // ───────────────────────── helpers ─────────────────────────
@@ -192,7 +226,8 @@ export default class ShubaScene extends ChoreScene {
       dish: { x: this.dc.x, y: this.dc.y, s, topY: this.dc.y + this.topY * s, rx: RX * s, ry: RY * s },
       dill: this.dill.map((d) => ({ x: d.x, y: d.y })),
       knife: this.knife ? { x: this.knife.x, y: this.knife.y } : null,
-      layer: this.layerIdx, wrong: this.wrong, mayoCov: this.mayoCov,
+      layer: this.layerIdx, want: this.recipe[this.layerIdx], busy: this.busy, sub: this.sub, variant: this.variant, start: this.startAt,
+      wrong: this.wrong, mayoCov: this.mayoCov, evens: this.evens, mistakes: this.mistakes, fingers: this.fingers, verdict: this.verdictKey,
     };
   }
 
@@ -288,8 +323,8 @@ export default class ShubaScene extends ChoreScene {
   }
 
   private rowSlot(id: ItemId): Pt {
-    const i = ROW.indexOf(id);
-    return { x: 72 + i * 115, y: Math.min(this.B + 8, H - 80) };
+    const i = this.row.indexOf(id);
+    return { x: 72 + i * (575 / (this.row.length - 1)), y: Math.min(this.B + 8, H - 80) };
   }
 
   private sendToRow(b: Bowl, onDone?: () => void): void {
@@ -310,68 +345,117 @@ export default class ShubaScene extends ChoreScene {
     }
   }
 
+  // ───────────────────────── step 0: recipe ─────────────────────────
+
+  private startRecipe(): void {
+    this.setStep('recipe');
+    const row = (k: string, text: string) => ({ icon: `shuba.${k}`, text: this.tt(text) });
+    const rows = [row('grater', 'r_grate'), row('knife', 'r_chop'), row('plate', 'r_layers'), row('mayo', 'r_mayo'), row('spoon', 'r_even')];
+    if (this.variant === 'apple') rows.splice(2, 0, row('apple', 'r_apple'));
+    this.grater.setVisible(false);
+    this.startAt = showRecipe(this, H * 0.53, {
+      title: this.tt('title'), rows, button: this.tt('go'),
+      note: this.variant === 'classic' ? undefined : this.tt(`req_${this.variant}`),
+    }, () => { this.grater.setVisible(true); this.juice.pop(this.grater, 0.05); this.startGrate(0); });
+  }
+
   // ───────────────────────── step 1: grate ─────────────────────────
 
   private startGrate(i: number): void {
-    const id = GRATE[i];
+    const id = this.grateList[i];
     this.setStep('grate:' + id);
-    this.setHint(this.tt('grate_' + id));
+    const hint = this.tt('grate_' + id);
+    this.setHint(hint);
     const pal = COL[id];
     const bx = this.gx + 225, by = this.gy + 118;
     const b = this.makeBowl(id, W + 120, by);
     this.tweens.add({ targets: b.c, x: bx, duration: 520, ease: 'Back.easeOut' });
 
     const faceX = this.gx - 8;
-    const yTop = this.gy - 100, yBot = this.gy + 90;
+    const yTop = this.gy - 96, yBot = this.gy + 92;
     const veg = this.add.image(-120, this.gy, `shuba.${id}`).setDepth(30);
     const base = S * (id === 'carrot' ? 1 : 0.9);
     veg.setScale(base).setAngle(id === 'carrot' ? -18 : 0);
-    let busy = true;
+    const hand = this.add.image(-120, this.gy - 200, 'shuba.hand').setOrigin(0.5, 0.86).setScale(S * 1.05).setDepth(31);
+    const glow = this.add.image(faceX, this.gy, 'glow').setTint(0xff8a3c).setBlendMode('ADD').setScale(1.1, 3).setAlpha(0).setDepth(32);
+    let busy = true, travel = 0, ticks = 0, lastWarn = -9999, lastT = 0, fastLen = 0, fastT = 0, jolt = 0;
+    const need = this.fast ? 420 : NEED_TRAVEL;
+    const TICK = need / STROKES;
+    const place = () => {
+      const p = Math.min(1, travel / need);
+      hand.setPosition(veg.x + 4 + jolt, veg.y - veg.displayHeight * (0.42 - 0.2 * p) - jolt * 0.6);
+    };
+    this.tweens.add({ targets: hand, y: this.gy - 90, duration: 520, onUpdate: () => { hand.x = veg.x + 4; }, onComplete: place });
     this.juice.arcTo(veg, faceX, this.gy - 20, 120, 520, () => { busy = false; });
 
-    let strokes = 0, acc = 0;
-    const zone: Rect = { x: this.gx - 190, y: this.gy - 230, w: 380, h: 440 };
+    const zone: Rect = { x: this.gx - 230, y: this.gy - 260, w: 460, h: 520 };
+    const inZone = (p: Phaser.Input.Pointer) => p.x >= zone.x && p.x <= zone.x + zone.w && p.y >= zone.y && p.y <= zone.y + zone.h;
     const onDown = (p: Phaser.Input.Pointer) => {
-      if (busy || p.x < zone.x || p.x > zone.x + zone.w || p.y < zone.y || p.y > zone.y + zone.h) return;
+      lastT = performance.now(); fastLen = 0; fastT = 0;
+      if (busy || !inZone(p)) return;
       this.sfx('grate', { volume: 0.12, pitch: 1.3 });
       this.tweens.add({ targets: veg, x: faceX + 4, duration: 60, yoyo: true });
     };
     this.input.on('pointerdown', onDown);
+
+    /** Knuckles near the sharp edge: a soft "careful!", the hand pulls back, the stroke does not count. */
+    const warn = (side: number, key: string) => {
+      const now = this.time.now;
+      if (now - lastWarn < 1500) return;
+      lastWarn = now;
+      this.fingers++;
+      this.sfx('wrong', { volume: 0.6 });
+      this.setHint(this.tt(key));
+      glow.setPosition(faceX + side * 74, veg.y + 20).setAlpha(0.85);
+      this.tweens.killTweensOf(glow);
+      this.tweens.add({ targets: glow, alpha: 0, duration: 900 });
+      const j = { k: 22 * (side || 1) * -1 };
+      this.tweens.add({ targets: j, k: 0, duration: 500, ease: 'Elastic.easeOut', onUpdate: () => { jolt = j.k; place(); } });
+      this.time.delayedCall(1700, () => { if (this.step === 'grate:' + id && this.time.now - lastWarn >= 1600) this.setHint(hint); });
+    };
     const tick = () => {
-      strokes++;
-      const p = strokes / STROKES;
+      ticks++;
+      const p = Math.min(1, ticks / STROKES);
       this.sfx('grate', { pitch: 0.9 + this.rng.frac() * 0.25, volume: 0.9 });
-      veg.setScale(base * (1 - 0.62 * p), base * (1 - 0.55 * p));
+      veg.setScale(base * (1 - 0.6 * p), base * (1 - 0.6 * p));
       const outY = this.gy + 160;
-      this.juice.puff(this.gx + 20, outY, pal.main, 5);
-      this.juice.puff(this.gx + 20, outY, pal.light, 3);
+      this.juice.puff(this.gx + 20, outY, ticks % 2 ? pal.main : pal.light, 4);
       this.flyBits(this.gx + 30, outY, b.c.x, b.c.y - 18, pal, 3, false);
       b.fill = p;
       this.drawHeap(b);
       this.tweens.add({ targets: b.c, scaleY: 0.96, duration: 70, yoyo: true });
-      if (id === 'beet' && this.stains < 6 && (strokes % 2 === 1 || strokes === STROKES)) this.addStain();
-      if (strokes >= STROKES) {
-        offSwipe();
-        this.input.off('pointerdown', onDown);
-        busy = true;
-        this.tweens.add({ targets: veg, scale: 0, alpha: 0, duration: 260, ease: 'Back.easeIn', onComplete: () => veg.destroy() });
-        this.juice.puff(faceX, veg.y, pal.main, 10);
-        this.sfx('pop', { pitch: 1.2 });
-        this.time.delayedCall(260, () => {
-          this.juice.sparkle(b.c.x, b.c.y - 40, FOCAL.gold, 8);
-          this.sfx('sparkle', { volume: 0.4 });
-        });
-        this.time.delayedCall(650, () => {
-          this.sendToRow(b);
-          this.time.delayedCall(350, () => (i + 1 < GRATE.length ? this.startGrate(i + 1) : this.startChop(0)));
-        });
-      }
+      if (id === 'beet' && this.stains < 6 && ticks % 3 === 1) this.addStain();
+      if (ticks === Math.floor(STROKES * 0.7)) this.setHint(this.tt('grate_small'));
+      if (ticks < STROKES) return;
+      offSwipe();
+      this.input.off('pointerdown', onDown);
+      busy = true;
+      this.tweens.add({ targets: hand, x: -160, y: '-=120', duration: 420, ease: 'Cubic.easeIn', onComplete: () => { hand.destroy(); glow.destroy(); } });
+      this.tweens.add({ targets: veg, scale: 0, alpha: 0, duration: 260, ease: 'Back.easeIn', onComplete: () => veg.destroy() });
+      this.juice.puff(faceX, veg.y, pal.main, 10);
+      this.sfx('pop', { pitch: 1.2 });
+      this.time.delayedCall(260, () => { this.juice.sparkle(b.c.x, b.c.y - 40, FOCAL.gold, 8); this.sfx('sparkle', { volume: 0.4 }); });
+      this.time.delayedCall(650, () => {
+        this.sendToRow(b);
+        this.time.delayedCall(350, () => (i + 1 < this.grateList.length ? this.startGrate(i + 1) : this.startChop(0)));
+      });
     };
     const offSwipe = swipe(this, zone, (seg) => {
       if (busy) return;
+      const now = performance.now();
+      fastLen += seg.len; fastT += now - lastT; lastT = now;
+      if (Math.abs(seg.x1 - faceX) > 104) { warn(Math.sign(seg.x1 - faceX), 'fingers'); return; }
+      if (fastT > 90) {
+        const v = fastLen / fastT;
+        fastLen = 0; fastT = 0;
+        if (!this.fast && ticks > STROKES * 0.7 && v > 2.9) { warn(0, 'fingersSlow'); return; }
+      }
+      // only real sliding along the blades grates → you have to go back and forth
+      const y0 = veg.y;
       veg.y = Phaser.Math.Clamp(veg.y + seg.dy, yTop, yBot);
-      acc += Math.abs(seg.dy) + Math.abs(seg.dx) * 0.2;
-      while (acc >= STROKE_LEN && strokes < STROKES) { acc -= STROKE_LEN; tick(); }
+      travel += Math.abs(veg.y - y0);
+      place();
+      while (travel >= TICK * (ticks + 1) - 0.01 && ticks < STROKES) tick();
     });
   }
 
@@ -469,16 +553,14 @@ export default class ShubaScene extends ChoreScene {
     return base + RY * Math.sqrt(Math.max(0, 1 - (x / RX) ** 2));
   }
 
-  private band(g: Phaser.GameObjects.Graphics, yb: number, yt: number, x0: number, x1: number, col: number, alpha = 1): void {
-    const pts: Pt[] = [];
-    const N = 20;
-    for (let i = 0; i <= N; i++) { const x = x0 + ((x1 - x0) * i) / N; pts.push({ x, y: this.arcY(yb, x) }); }
-    for (let i = N; i >= 0; i--) { const x = x0 + ((x1 - x0) * i) / N; pts.push({ x, y: this.arcY(yt, x) }); }
-    g.fillStyle(col, alpha).fillPoints(pts as Phaser.Math.Vector2[], true);
+  /** Height of layer L at u (−1…1 across the dish), design units. */
+  private hAt(L: Layer, u: number): number {
+    const f = Phaser.Math.Clamp((u + 1) / 2, 0, 1) * (COLS - 1), i = Math.min(COLS - 2, Math.floor(f));
+    return THICK[L.id] * L.grow * Phaser.Math.Linear(L.prof[i], L.prof[i + 1], f - i);
   }
 
   private topColor(L: Layer): number {
-    if (L.id !== 'mayo' || this.layers.length < RECIPE.length) return COL[L.id].main;
+    if (L.id !== 'mayo' || !this.finishing) return COL[L.id].main;
     return lerpColor(COL.mayo.main, TOP_PINK, this.smoothP);
   }
 
@@ -486,84 +568,163 @@ export default class ShubaScene extends ChoreScene {
     const g = this.dishG;
     g.clear();
     if (this.layers.length) g.fillStyle(FOCAL.ink, 0.13).fillEllipse(8, BASE_Y + 10, RX * 2 + 26, RY * 2 + 16);
-    let y = BASE_Y;
+    const M = 24;
+    const us = Array.from({ length: M + 1 }, (_, i) => -1 + (2 * i) / M);
+    const arc = us.map((u) => RY * Math.sqrt(Math.max(0, 1 - u * u)));
+    let low = us.map(() => BASE_Y);
+    const strip = (a: number[], b: number[], i0: number, i1: number, col: number, alpha = 1) => {
+      const pts: Pt[] = [];
+      for (let i = i0; i <= i1; i++) pts.push({ x: us[i] * RX, y: a[i] + arc[i] });
+      for (let i = i1; i >= i0; i--) pts.push({ x: us[i] * RX, y: b[i] + arc[i] });
+      g.fillStyle(col, alpha).fillPoints(pts as Phaser.Math.Vector2[], true);
+    };
     for (const L of this.layers) {
-      const h = THICK[L.id] * L.grow;
-      if (h <= 0.3) continue;
-      const pal = L.id === 'mayo' ? COL.mayo : COL[L.id];
-      const yt = y - h;
-      this.band(g, y, yt, -RX, RX, pal.main);
-      this.band(g, y, yt, RX * 0.42, RX, pal.shade, 0.55);
-      this.band(g, y, yt, -RX * 0.8, -RX * 0.58, pal.light, 0.4);
+      if (L.grow <= 0.02) continue;
+      const pal = COL[L.id];
+      const high = us.map((u, i) => low[i] - this.hAt(L, u));
+      strip(low, high, 0, M, pal.main);
+      strip(low, high, 17, M, pal.shade, 0.55);
+      strip(low, high, 2, 5, pal.light, 0.4);
       for (const s of L.side) {
-        const x = s.u * RX;
-        const sy = Phaser.Math.Linear(this.arcY(y, x), this.arcY(yt, x), s.t);
-        g.fillStyle(s.c ? pal.light : pal.shade, 0.85).fillEllipse(x, sy, s.w, 3);
+        const i = Math.round(((s.u + 1) / 2) * M);
+        g.fillStyle(s.c ? pal.light : pal.shade, 0.85).fillRect(us[i] * RX - s.w / 2, Phaser.Math.Linear(low[i], high[i], s.t) + arc[i] - 1.5, s.w, 3);
       }
-      y = yt;
+      low = high;
     }
-    this.topY = y;
-    this.topFx.y = y;
+    this.topY = low.reduce((a, b) => a + b, 0) / low.length;
+    this.topFx.y = this.topY;
     const top = this.layers[this.layers.length - 1];
     if (!top) return;
-    const tc = this.topColor(top);
-    g.fillStyle(tc, 1).fillEllipse(0, y, RX * 2, RY * 2);
-    g.fillStyle(0xffffff, 0.16).fillEllipse(-RX * 0.1, y - RY * 0.12, RX * 1.6, RY * 1.3);
+    // top surface: bumpy when the layers are not spread evenly
+    const pts: Pt[] = [];
+    for (let i = 0; i <= M; i++) pts.push({ x: us[i] * RX, y: low[i] + arc[i] });
+    for (let i = M; i >= 0; i--) pts.push({ x: us[i] * RX, y: low[i] - arc[i] });
+    const pal = COL[top.id];
+    g.fillStyle(this.topColor(top), 1).fillPoints(pts as Phaser.Math.Vector2[], true);
+    for (let i = 1; i < M; i++) { // light on the hills, shade in the hollows
+      const d = this.topY - low[i];
+      if (Math.abs(d) > 2) g.fillStyle(d > 0 ? 0xffffff : 0x5a2c3c, Math.min(0.32, Math.abs(d) * 0.018)).fillRect(us[i] * RX - RX / M, low[i] - arc[i] * 0.9, (RX * 2) / M, arc[i] * 1.8);
+    }
+    g.fillStyle(0xffffff, 0.14).fillEllipse(-RX * 0.1, this.topY - RY * 0.12, RX * 1.5, RY * 1.2);
     if (top.id !== 'mayo') {
-      const pal = COL[top.id];
       for (const s of top.top) {
-        g.fillStyle(s.c ? pal.light : pal.shade, 0.9).fillEllipse(s.u * RX * 0.88, y + s.t * RY * 0.82, s.w, 3.5);
+        const i = Math.round(((s.u * 0.88 + 1) / 2) * M);
+        g.fillStyle(s.c ? pal.light : pal.shade, 0.9).fillRect(s.u * RX * 0.88 - s.w / 2, low[i] + s.t * RY * 0.82, s.w, 3.2);
       }
     }
   }
 
-  private addLayer(id: LayerId, instant = false): void {
+  private addLayer(id: LayerId, instant = false, prof?: number[], ok = true): Layer {
     const side: Speck[] = [], top: Speck[] = [];
     if (id !== 'mayo') {
       for (let i = 0; i < 26; i++) side.push({ u: this.rng.realInRange(-0.94, 0.94), t: this.rng.realInRange(0.2, 0.8), c: this.rng.between(0, 1), w: this.rng.between(5, 9) });
-      for (let i = 0; i < 40; i++) {
+      for (let i = 0; i < 46; i++) {
         const a = this.rng.realInRange(0, Math.PI * 2), r = Math.sqrt(this.rng.frac());
         top.push({ u: Math.cos(a) * r, t: Math.sin(a) * r, c: this.rng.between(0, 1), w: this.rng.between(6, 11) });
       }
     }
-    const L: Layer = { id, grow: instant ? 1 : 0, side, top };
+    const L: Layer = { id, grow: instant ? 1 : 0, side, top, prof: prof ?? new Array(COLS).fill(1), ok };
     this.layers.push(L);
-    if (instant) { this.drawDish(); return; }
+    if (instant) { this.drawDish(); return L; }
     this.tweens.add({ targets: L, grow: 1, duration: 520, ease: 'Back.easeOut', onUpdate: () => this.drawDish(), onComplete: () => this.drawDish() });
+    return L;
+  }
+
+  /** A heap dumped slightly off-centre: that is what the spoon has to even out. */
+  private lump(): number[] {
+    const off = this.rng.realInRange(-0.35, 0.35);
+    const p = Array.from({ length: COLS }, (_, i) => { const u = -1 + (2 * i) / (COLS - 1); return 0.3 + 2.1 * Math.exp(-(((u - off) / 0.4) ** 2)) + this.rng.realInRange(-0.1, 0.1); });
+    const m = p.reduce((a, b) => a + b, 0) / COLS;
+    return p.map((v) => v / m);
+  }
+
+  /** 0…1: how flat a layer is. */
+  private evenness(p: number[]): number {
+    return Phaser.Math.Clamp(1 - Math.sqrt(p.reduce((a, v) => a + (v - 1) ** 2, 0) / p.length) * 1.15, 0, 1);
+  }
+
+  /** The dish comes closer, the spoon pushes the heap from the hills into the hollows. */
+  private spreadStep(L: Layer, onDone: () => void): void {
+    this.sub = 'spread';
+    this.setHint(this.tt('spread', { what: this.tt('l_' + L.id) }));
+    const my = this.rows.bottom - 14, mx = 232;
+    const meter = this.add.image(mx, my, 'shuba.meter').setScale(S).setDepth(90);
+    const x0 = mx - METER_W / 2 + 6, span = METER_W - 12;
+    let shown = this.evenness(L.prof);
+    const mark = this.add.image(x0 + span * shown, my, 'shuba.mark').setScale(S).setDepth(91);
+    const cap = this.add.text(mx, my - 44, this.tt('even'), { fontFamily: FONT_UI, fontSize: '25px', fontStyle: 'bold', color: hex(FOCAL.snow), stroke: hex(FOCAL.woodDark), strokeThickness: 6 }).setOrigin(0.5).setDepth(91);
+    this.dc.setDepth(42);
+    this.rebase(this.dc);
+    this.tweens.killTweensOf(this.dc);
+    this.tweens.add({ targets: this.dc, scale: 1.3, duration: 300, ease: 'Cubic.easeOut' });
+    const spoon = this.add.image(W / 2 + 150, this.dc.y + this.topY * 1.3 - 30, 'shuba.spoon').setScale(S).setOrigin(0.5, 0.8).setAngle(28).setDepth(60);
+    this.juice.pop(spoon, 0.2);
+    let finished = false, lastSnd = 0, btn: Pill | undefined;
+    const power = this.fast ? 0.9 : 0.24;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      off();
+      const e = this.evenness(L.prof);
+      this.evens.push(e);
+      this.sub = '';
+      if (e > 0.85) { this.sfx('sparkle', { volume: 0.6 }); this.juice.sparkle(W / 2, this.dc.y + this.topY * 1.3, FOCAL.gold, 10); this.juice.floatText(W / 2, this.dc.y + this.topY * 1.3 - 50, this.tt('smoothOk'), FOCAL.gold); } else this.sfx('pop');
+      btn?.disableInteractive();
+      this.tweens.add({ targets: [meter, mark, cap, spoon, ...(btn ? [btn] : [])], alpha: 0, duration: 260, onComplete: () => { meter.destroy(); mark.destroy(); cap.destroy(); spoon.destroy(); btn?.destroy(); } });
+      this.tweens.add({ targets: this.dc, scale: 1, duration: 300, ease: 'Cubic.easeInOut', onComplete: () => { this.dc.setDepth(10); onDone(); } });
+    };
+    const off = swipe(this, { x: 0, y: this.T - 60, w: W, h: H - this.T }, (seg) => {
+      if (finished) return;
+      const a = this.toLocal(seg.x0, seg.y0), b = this.toLocal(seg.x1, seg.y1);
+      if (seg.y1 < my - 60) spoon.setPosition(seg.x1, seg.y1 + 20).setAngle(28 + Phaser.Math.Clamp(seg.dx, -14, 14));
+      if (Math.abs(b.x) > RX * 1.3 || Math.abs(b.y - this.topY) > RY * 2) return;
+      const p = L.prof, dir = Math.sign(b.x - a.x) || 1;
+      const steps = Math.max(1, Math.ceil(Math.abs(b.x - a.x) / 18)), k = Math.min(0.6, (Math.hypot(b.x - a.x, b.y - a.y) / steps / 40) * power);
+      for (let s = 1; s <= steps; s++) {
+        const u = (a.x + ((b.x - a.x) * s) / steps) / RX;
+        for (let i = 0; i < COLS; i++) {
+          if (Math.abs(-1 + (2 * i) / (COLS - 1) - u) > 0.3 || p[i] <= 1) continue;
+          const amt = (p[i] - 1) * k;
+          // push it ahead of the spoon if there is a hollow, otherwise it rolls into the deepest one
+          let to = -1;
+          for (let q = 1; q <= 5; q++) { const j = i + dir * q; if (j >= 0 && j < COLS && p[j] < 1 && (to < 0 || p[j] < p[to])) to = j; }
+          if (to < 0) to = p.indexOf(Math.min(...p));
+          p[i] -= amt; p[to] += amt;
+        }
+      }
+      this.drawDish();
+      if (this.time.now - lastSnd > 170) {
+        lastSnd = this.time.now;
+        this.sfx('scrape', { volume: 0.25, pitch: 0.9 + this.rng.frac() * 0.3 });
+        this.juice.puff(seg.x1, seg.y1, COL[L.id].light, 2);
+      }
+      const e = this.evenness(p);
+      if (Math.abs(e - shown) > 0.004) { shown = e; mark.x = x0 + span * e; }
+      if (!btn && e > 0.55) {
+        btn = pill(this, W - 130, my, this.tt('enough'), finish, { fill: FOCAL.pine, alpha: 1, width: 210 });
+        this.juice.pop(btn);
+      }
+      if (e >= 0.92) finish();
+    });
   }
 
   private buildCard(): void {
-    const cw = 560, ch = 226;
+    const { w: cw, h: ch } = CARD;
     this.card = this.add.container(W / 2, -200).setDepth(30).setAngle(-1.2);
-    const g = this.add.graphics();
-    g.fillStyle(FOCAL.ink, 0.18).fillRoundedRect(-cw / 2 + 6, -ch / 2 + 8, cw, ch, 18);
-    g.fillStyle(0xfffaf0, 1).fillRoundedRect(-cw / 2, -ch / 2, cw, ch, 18);
-    // school graph paper ("в клеточку")
-    g.lineStyle(1.5, 0x9fc0e6, 0.45);
-    for (let x = -cw / 2 + 20; x < cw / 2; x += 20) g.lineBetween(x, -ch / 2 + 6, x, ch / 2 - 6);
-    for (let y = -ch / 2 + 20; y < ch / 2; y += 20) g.lineBetween(-cw / 2 + 6, y, cw / 2 - 6, y);
-    g.lineStyle(2.5, 0xe08a8a, 0.7).lineBetween(-cw / 2 + 44, -ch / 2 + 4, -cw / 2 + 44, ch / 2 - 4);
-    // tape
-    g.fillStyle(0xf2e3b8, 0.85).fillRect(-40, -ch / 2 - 12, 80, 26);
-    this.card.add(g);
-    const titleT = this.add.text(0, -ch / 2 + 30, this.tt('card'), {
-      fontFamily: FONT_TITLE, fontSize: '40px', color: hex(FOCAL.beet),
-    }).setOrigin(0.5);
-    this.card.add(titleT);
-    RECIPE.forEach((id, i) => {
-      const col = i % 4, row = (i / 4) | 0;
-      const ex = -201 + col * 134, ey = -24 + row * 92;
+    this.card.add(this.add.image(0, 0, 'shuba.paper').setScale(S));
+    this.card.add(this.add.text(0, -ch / 2 + 30, this.tt('card'), { fontFamily: FONT_TITLE, fontSize: '40px', color: hex(FOCAL.beet) }).setOrigin(0.5));
+    const cols = Math.ceil(this.recipe.length / 2), cell = (cw - 56) / cols;
+    this.recipe.forEach((id, i) => {
+      const col = i % cols, row = (i / cols) | 0;
+      const ex = -cw / 2 + 50 + cell * (col + 0.5) - 8, ey = -24 + row * 88;
       const glow = this.add.graphics();
-      glow.fillStyle(FOCAL.gold, 1).fillRoundedRect(-62, -36, 124, 86, 16);
+      glow.fillStyle(FOCAL.gold, 1).fillRoundedRect(-cell / 2 + 2, -36, cell - 4, 84, 16);
       glow.setPosition(ex, ey).setAlpha(0);
-      const icon = this.fitIcon(this.add.image(ex, ey - 6, ICON[id]), 66, 44);
+      const icon = this.fitIcon(this.add.image(ex, ey - 6, `shuba.${id}`), 62, 44);
       if (id === 'carrot') icon.setAngle(-70);
-      const text = this.add.text(ex, ey + 31, `${i + 1}. ${this.tt('l_' + id)}`, {
-        fontFamily: FONT_TITLE, fontSize: '23px', color: hex(0x2a3a66),
-      }).setOrigin(0.5);
-      const tick = this.add.text(ex + 40, ey - 18, '✓', {
-        fontFamily: FONT_UI, fontSize: '40px', color: hex(FOCAL.pine), fontStyle: 'bold',
-      }).setOrigin(0.5).setAlpha(0);
+      const text = this.add.text(ex, ey + 31, `${i + 1}. ${this.tt('l_' + id)}`, { fontFamily: FONT_TITLE, fontSize: '22px', color: hex(0x2a3a66) }).setOrigin(0.5);
+      if (text.width > cell - 6) text.setScale((cell - 6) / text.width);
+      const tick = this.add.text(ex + 34, ey - 18, '✓', { fontFamily: FONT_UI, fontSize: '40px', color: hex(FOCAL.pine), fontStyle: 'bold' }).setOrigin(0.5).setAlpha(0);
       this.card.add([glow, icon, text, tick]);
       this.entries.push({ glow, icon, tick, text });
     });
@@ -576,10 +737,11 @@ export default class ShubaScene extends ChoreScene {
     });
   }
 
-  private cardDone(i: number): void {
+  private cardDone(i: number, state: 'ok' | 'bad' | 'skip'): void {
     const e = this.entries[i];
     if (!e) return;
     e.icon.setAlpha(0.4); e.text.setAlpha(0.45);
+    if (state !== 'ok') e.tick.setText(state === 'bad' ? '≈' : '–').setColor(hex(FOCAL.tangerine));
     e.tick.setAlpha(1).setScale(0);
     this.tweens.add({ targets: e.tick, scale: 1, duration: 320, ease: 'Back.easeOut' });
   }
@@ -595,7 +757,7 @@ export default class ShubaScene extends ChoreScene {
   }
 
   private hintForNext(): void {
-    const want = RECIPE[this.layerIdx];
+    const want = this.recipe[this.layerIdx];
     if (!want) return;
     this.setHint(want === 'mayo' ? this.tt('mayo') : this.tt('next', { what: this.tt('l_' + want) }));
   }
@@ -605,6 +767,7 @@ export default class ShubaScene extends ChoreScene {
     const map: Record<string, Pt> = {
       potato: { x: L, y: this.Py - d }, herring: { x: L, y: this.Py }, beet: { x: L, y: this.Py + d },
       carrot: { x: R, y: this.Py - d }, mayo: { x: R, y: this.Py - 6 }, onion: { x: R, y: this.Py + d },
+      egg: { x: W / 2 + (this.variant === 'apple' ? -90 : 0), y: this.Py + d + 14 }, apple: { x: W / 2 + 90, y: this.Py + d + 14 },
     };
     return map[id];
   }
@@ -628,14 +791,10 @@ export default class ShubaScene extends ChoreScene {
     this.drawDish();
     this.bowls.forEach((b) => {
       this.rebase(b.c);
-      if (b.id === 'egg') {
-        this.tweens.add({ targets: b.c, x: W + 140, duration: 500, ease: 'Cubic.easeIn' });
-        return;
-      }
       const h = this.homeOf(b.id);
       b.home = h;
       this.tweens.killTweensOf(b.c);
-      this.tweens.add({ targets: b.c, x: h.x, y: h.y, scale: 1, duration: 700, ease: 'Cubic.easeInOut', delay: 100 + ROW.indexOf(b.id) * 60 });
+      this.tweens.add({ targets: b.c, x: h.x, y: h.y, scale: 1, duration: 700, ease: 'Cubic.easeInOut', delay: 100 + this.row.indexOf(b.id) * 60 });
     });
     const bh = this.homeOf('mayo');
     this.bottle.setPosition(W + 120, bh.y);
@@ -646,15 +805,16 @@ export default class ShubaScene extends ChoreScene {
   private enableLayerDrags(): void {
     this.cardCurrent(0);
     this.bowls.forEach((b) => {
-      if (b.id === 'egg') return;
       b.c.setInteractive({ useHandCursor: true });
       makeDraggable(this, b.c as unknown as DragObj, {
         liftY: 50,
         onPick: () => { this.sfx('tap', { volume: 0.5 }); },
         onDrop: (x, y) => {
           if (this.busy || !this.overDish(x, y)) { this.sfx('drop', { volume: 0.35 }); return false; }
-          if (RECIPE[this.layerIdx] !== b.id) { this.wrongPick(b.c); return false; }
-          this.pourBowl(b);
+          const ok = this.recipe[this.layerIdx] === b.id;
+          // first time: a gentle "check the card"; insist and it goes in — the slice will tell
+          if (!ok && this.insist !== b.id + this.layerIdx) { this.wrongPick(b.c, b.id); return false; }
+          this.pourBowl(b, ok);
           return true;
         },
       });
@@ -671,29 +831,34 @@ export default class ShubaScene extends ChoreScene {
         this.tweens.add({ targets: this.bottle, angle: 0, duration: 260 });
         this.lastMayo = null;
         if (this.busy) return false;
-        if (RECIPE[this.layerIdx] === 'mayo') {
+        if (this.mayoAllowed()) {
           const cov = this.coverage();
           if (cov >= 0.5) this.acceptMayo(cov);
           else if (cov > 0 || this.overDish(x, y)) this.setHint(this.tt('mayoMore'));
         } else if (this.overDish(x, y)) {
-          this.wrongPick(this.bottle);
+          this.wrongPick(this.bottle, 'mayo');
         } else this.sfx('drop', { volume: 0.35 });
         return false;
       },
     });
   }
 
-  private wrongPick(obj: Phaser.GameObjects.Container | Phaser.GameObjects.Image): void {
+  private mayoAllowed(): boolean {
+    return this.recipe[this.layerIdx] === 'mayo' || this.insist === 'mayo' + this.layerIdx;
+  }
+
+  private wrongPick(obj: Phaser.GameObjects.Container | Phaser.GameObjects.Image, id: LayerId): void {
     this.wrong++;
+    this.insist = id + this.layerIdx;
     this.sfx('wrong', { volume: 0.6 });
     this.time.delayedCall(60, () => this.juice.wobble(obj, 12));
     this.cardGlow(this.layerIdx);
     this.setHint(this.tt('wrong'));
     const at = this.layerIdx;
-    this.time.delayedCall(2200, () => { if (this.layerIdx === at && this.step === 'layers') this.hintForNext(); });
+    this.time.delayedCall(2800, () => { if (!this.busy && this.layerIdx === at && this.step === 'layers') this.hintForNext(); });
   }
 
-  private pourBowl(b: Bowl): void {
+  private pourBowl(b: Bowl, ok: boolean): void {
     this.busy = true;
     b.c.disableInteractive();
     const side = b.home.x < W / 2 ? -1 : 1;
@@ -710,12 +875,12 @@ export default class ShubaScene extends ChoreScene {
             this.juice.puff(W / 2 - side * 20, topW - 6, pal.light, 6);
             this.flyBits(W / 2 + side * 60, topW - 50, W / 2, topW, pal, 6, b.chunky);
             this.tweens.add({ targets: b, fill: 0, duration: 380, onUpdate: () => this.drawHeap(b) });
-            this.addLayer(b.id as LayerId);
+            const L = this.addLayer(b.id, false, this.lump(), ok);
             this.time.delayedCall(260, () => this.sfx('thud', { volume: 0.35 }));
             this.tweens.add({ targets: this.dc, scaleY: 0.96, duration: 90, yoyo: true, delay: 200 });
             this.time.delayedCall(560, () => {
               this.tweens.add({ targets: b.c, angle: 0, x: b.home.x, y: b.home.y, alpha: 0.45, duration: 480, ease: 'Cubic.easeInOut' });
-              this.advance();
+              this.spreadStep(L, () => this.advance(b.id, ok));
             });
           },
         });
@@ -752,7 +917,7 @@ export default class ShubaScene extends ChoreScene {
   }
 
   private squeeze(wx: number, wy: number): void {
-    if (this.busy || RECIPE[this.layerIdx] !== 'mayo') return;
+    if (this.busy || !this.mayoAllowed()) return;
     const l = this.toLocal(wx, wy);
     if (!this.inTop(l, 1.15)) { this.lastMayo = null; return; }
     const p = this.clampTop(l.x, l.y - this.topY, 0.95);
@@ -769,24 +934,40 @@ export default class ShubaScene extends ChoreScene {
   private acceptMayo(cov: number): void {
     this.busy = true;
     this.mayoCov.push(Math.min(1, cov));
-    const final = this.layerIdx === RECIPE.length - 1;
+    const ok = this.recipe[this.layerIdx] === 'mayo';
+    const final = this.used.filter((x) => !x).length === 1;
+    // thin where the bottle missed
+    const prof = Array.from({ length: COLS }, (_, i) => {
+      const u = -0.86 + (1.72 * i) / (COLS - 1), near = this.cells.filter((c) => Math.abs(c.u - u) < 0.2);
+      return 0.15 + 0.95 * (near.filter((c) => c.on).length / Math.max(1, near.length));
+    });
     this.sfx('squish', { volume: 0.7 });
     this.juice.sparkle(W / 2, this.dc.y + this.topY, 0xfff4d6, 8);
-    this.addLayer('mayo');
+    this.addLayer('mayo', false, prof, ok);
     if (!final) {
       this.tweens.add({ targets: this.mayoG, alpha: 0, duration: 400, onComplete: () => { this.mayoG.clear().setAlpha(1); } });
     }
     this.resetCells();
-    this.time.delayedCall(560, () => this.advance());
+    this.time.delayedCall(560, () => this.advance('mayo', ok));
   }
 
-  private advance(): void {
-    this.cardDone(this.layerIdx);
-    this.layerIdx++;
+  /** Tick the card, skip mayo that was jumped over, find what is still missing. */
+  private advance(id: LayerId, ok: boolean): void {
+    const j = ok ? this.layerIdx : this.recipe.findIndex((x, i) => x === id && !this.used[i]);
+    this.used[j] = ok ? 'ok' : 'bad';
+    this.cardDone(j, this.used[j] as 'ok' | 'bad');
+    if (!ok) this.mistakes++;
+    for (let m = 1; m < j; m++) {
+      if (this.recipe[m] === 'mayo' && !this.used[m] && this.used[m - 1]) { this.used[m] = 'skip'; this.cardDone(m, 'skip'); }
+    }
+    this.insist = '';
     this.busy = false;
-    this.sfx('pop', { pitch: 1 + this.layerIdx * 0.05, volume: 0.6 });
-    if (this.layerIdx >= RECIPE.length) {
+    this.sfx('pop', { pitch: 1 + this.layers.length * 0.05, volume: 0.6 });
+    const nextIdx = this.used.indexOf('');
+    this.layerIdx = nextIdx < 0 ? this.recipe.length : nextIdx;
+    if (nextIdx < 0) {
       this.cardCurrent(-1);
+      this.busy = true;
       this.time.delayedCall(500, () => this.startFinish());
       return;
     }
@@ -799,10 +980,11 @@ export default class ShubaScene extends ChoreScene {
   private zoomScale(): number { return 1.4; }
 
   private startFinish(): void {
+    this.finishing = true;
     this.setStep('smooth');
     this.setHint(this.tt('smooth'));
     for (const o of [...[...this.bowls.values()].map((b) => b.c), this.bottle]) if (o.input) { this.input.setDraggable(o, false); o.disableInteractive(); }
-    this.bowls.forEach((b) => { if (b.id !== 'egg') this.tweens.add({ targets: b.c, alpha: 0, duration: 400 }); });
+    this.bowls.forEach((b) => { this.tweens.killTweensOf(b.c); this.tweens.add({ targets: b.c, alpha: 0, duration: 400 }); });
     this.tweens.add({ targets: this.bottle, alpha: 0, duration: 400 });
     this.tweens.add({ targets: this.card, y: -260, duration: 500, ease: 'Cubic.easeIn' });
     const s = this.zoomScale();
@@ -832,7 +1014,7 @@ export default class ShubaScene extends ChoreScene {
       spoon.setAngle(28 + Phaser.Math.Clamp(seg.dx, -12, 12));
       if (!this.inTop(this.toLocal(seg.x1, seg.y1), 1.25)) return;
       acc += seg.len;
-      this.smoothP = Math.min(1, acc / 950);
+      this.smoothP = Math.min(1, acc / 800);
       this.mayoG.setAlpha(1 - this.smoothP);
       this.glossG.setAlpha(this.smoothP);
       this.drawDish();
@@ -856,10 +1038,18 @@ export default class ShubaScene extends ChoreScene {
   }
 
   private yolkStep(): void {
-    this.setStep('yolk');
-    this.setHint(this.tt('yolk'));
-    const b = this.bowls.get('egg')!;
+    this.sprinkle('yolk', () => this.dillStep());
+  }
+
+  /** Tap to sprinkle: crumbled yolk, or pomegranate "rubies" for the festive request. */
+  private sprinkle(kind: 'yolk' | 'ruby', next: () => void): void {
+    const ruby = kind === 'ruby';
+    this.setStep(kind);
+    this.setHint(this.tt(kind));
+    const b = this.bowls.get(ruby ? 'beet' : 'egg')!;
+    this.tweens.killTweensOf(b.c);
     this.rebase(b.c);
+    b.fill = 1; this.drawHeap(b);
     b.c.setAlpha(1).setScale(0.85).setAngle(0);
     const ex = W - 110, ey = this.belowPlateY();
     b.c.setPosition(W + 140, ey);
@@ -874,11 +1064,18 @@ export default class ShubaScene extends ChoreScene {
       const c = this.clampTop(l.x, l.y - this.topY, 0.78);
       for (let i = 0; i < 12; i++) {
         const q = this.clampTop(c.x + this.rng.between(-22, 22), c.y + this.rng.between(-8, 8), 0.92);
+        if (ruby) {
+          if (i % 2) continue;
+          this.yolkG.fillStyle(0x7a1428, 1).fillCircle(q.x + 0.8, q.y + 1.4, 4.4);
+          this.yolkG.fillStyle(0xd8283f, 1).fillCircle(q.x, q.y, 4);
+          this.yolkG.fillStyle(0xffd0d4, 0.9).fillCircle(q.x - 1.2, q.y - 1.4, 1.2);
+          continue;
+        }
         const yolk = i % 4 !== 3;
         this.yolkG.fillStyle(yolk ? 0xd9a62a : 0xd8cdb4, 1).fillCircle(q.x + 0.6, q.y + 1, yolk ? 3.4 : 3);
         this.yolkG.fillStyle(yolk ? 0xf7c948 : 0xfbf7ec, 1).fillCircle(q.x, q.y, yolk ? 3 : 2.6);
       }
-      this.juice.puff(p.x, p.y - 10, 0xf7c948, 6);
+      this.juice.puff(p.x, p.y - 10, ruby ? 0xd8283f : 0xf7c948, 6);
       this.sfx('grate', { volume: 0.25, pitch: 1.7 });
       this.sfx('pop', { volume: 0.3, pitch: 1.4 + taps * 0.05 });
       this.tweens.add({ targets: b.c, angle: -25, duration: 90, yoyo: true });
@@ -887,7 +1084,7 @@ export default class ShubaScene extends ChoreScene {
       if (taps >= TAPS) {
         this.input.off('pointerdown', onDown);
         this.tweens.add({ targets: b.c, x: W + 140, duration: 500, delay: 300, ease: 'Cubic.easeIn' });
-        this.time.delayedCall(600, () => this.dillStep());
+        this.time.delayedCall(600, next);
       }
     };
     this.input.on('pointerdown', onDown);
@@ -919,7 +1116,7 @@ export default class ShubaScene extends ChoreScene {
             this.rebase(d);
             this.tweens.add({ targets: d, scale: S * 0.85, angle: this.rng.between(-30, 30), duration: 260, ease: 'Back.easeOut' });
             this.juice.sparkle(x, y2, FOCAL.pineLight, 6);
-            if (placed >= 3) this.time.delayedCall(500, () => this.snowStep());
+            if (placed >= 3) this.time.delayedCall(500, () => (this.variant === 'ruby' ? this.sprinkle('ruby', () => this.snowStep()) : this.snowStep()));
             return true;
           },
         });
@@ -929,16 +1126,21 @@ export default class ShubaScene extends ChoreScene {
 
   private snowStep(): void {
     this.setStep('snow');
-    this.setHint(this.tt('snow'));
+    const tree = this.variant === 'tree';
+    this.setHint(this.tt(tree ? 'tree' : 'snow'));
     // dashed guide: 3 lines through the center (squashed by perspective)
     const g = this.guideG;
     g.clear();
+    const dot = (x: number, y: number) => g.fillStyle(0xffffff, 0.75).fillCircle(x, y, 2.6);
     for (let k = 0; k < 3; k++) {
+      if (tree) { // three garlands, wider and wider: a New Year tree
+        const w = 26 + k * 20, y = -RY * 0.5 + k * RY * 0.42;
+        for (let t = -1; t <= 1.001; t += 0.2) dot(w * t, y + Math.abs(t) * RY * 0.3);
+        continue;
+      }
       const a = (k * Math.PI) / 3 + Math.PI / 2;
       const dx = Math.cos(a) * RX * 0.55, dy = Math.sin(a) * RY * 0.8;
-      for (let t = -1; t < 1; t += 0.16) {
-        g.fillStyle(0xffffff, 0.75).fillCircle(dx * t, dy * t, 2.6);
-      }
+      for (let t = -1; t < 1; t += 0.16) dot(dx * t, dy * t);
     }
     g.setAlpha(0);
     this.tweens.add({ targets: g, alpha: 1, duration: 400 });
@@ -1011,127 +1213,144 @@ export default class ShubaScene extends ChoreScene {
     });
   }
 
-  /** Draw a front-facing slice block (front face with stripes, side face, garnished top). Origin = bottom center of the front face. */
-  private drawSlice(g: Phaser.GameObjects.Graphics, w: number, k: number): void {
-    const d = 16, rise = 11; // side face depth
-    let y = 0;
+  /** Front-facing cross-section: exactly the layers that were built, hills and hollows included. Origin = bottom centre. */
+  private drawSlice(g: Phaser.GameObjects.Graphics, w: number): { id: LayerId; y: number; ok: boolean }[] {
+    const d = 14, rise = 10, M = 18; // side face depth
     const rnd = new Phaser.Math.RandomDataGenerator(['slice']);
-    g.fillStyle(FOCAL.ink, 0.15).fillEllipse(d / 2, 4, w + d + 30, 18);
+    const xs = Array.from({ length: M + 1 }, (_, i) => -w / 2 + (w * i) / M);
+    let low = xs.map(() => 0);
+    const mids: { id: LayerId; y: number; ok: boolean }[] = [];
+    g.fillStyle(FOCAL.ink, 0.15).fillEllipse(d / 2, 3, w + d + 24, 14);
     for (const L of this.layers) {
-      const pal = L.id === 'mayo' ? COL.mayo : COL[L.id];
-      const h = THICK[L.id] * k;
-      const yt = y - h;
-      g.fillStyle(pal.main, 1).fillRect(-w / 2, yt, w, h + 0.5);
-      // side face (parallelogram)
+      const pal = COL[L.id];
+      const high = low.map((y, i) => y - Math.max(0.4, this.hAt(L, -0.94 + (1.88 * i) / M)));
+      const pts: Pt[] = [];
+      for (let i = 0; i <= M; i++) pts.push({ x: xs[i], y: low[i] + 0.4 });
+      for (let i = M; i >= 0; i--) pts.push({ x: xs[i], y: high[i] });
+      g.fillStyle(pal.main, 1).fillPoints(pts as Phaser.Math.Vector2[], true);
       g.fillStyle(pal.shade, 1).fillPoints([
-        { x: w / 2, y: y }, { x: w / 2 + d, y: y - rise }, { x: w / 2 + d, y: yt - rise }, { x: w / 2, y: yt },
+        { x: w / 2, y: low[M] }, { x: w / 2 + d, y: low[M] - rise }, { x: w / 2 + d, y: high[M] - rise }, { x: w / 2, y: high[M] },
       ] as Phaser.Math.Vector2[], true);
       if (L.id !== 'mayo') {
-        const n = Math.round(w / 7);
-        for (let i = 0; i < n; i++) {
-          g.fillStyle(rnd.frac() < 0.5 ? pal.light : pal.shade, 0.9)
-            .fillEllipse(rnd.realInRange(-w / 2 + 4, w / 2 - 4), rnd.realInRange(yt + 3, y - 3), rnd.between(5, 9), 3);
+        for (let n = 0; n < 34; n++) {
+          const i = rnd.between(1, M - 1), h = low[i] - high[i];
+          if (h < 5) continue;
+          const sw = rnd.between(4, 8);
+          g.fillStyle(rnd.frac() < 0.5 ? pal.light : pal.shade, 0.9).fillRect(xs[i] - sw / 2 + rnd.realInRange(-3, 3), high[i] + 1.5 + rnd.frac() * (h - 4), sw, 2.2);
         }
-      } else {
-        g.fillStyle(0xffffff, 0.6).fillRect(-w / 2 + 4, yt + 2, w * 0.5, 2);
       }
-      y = yt;
+      mids.push({ id: L.id, y: (low[M >> 1] + high[M >> 1] + low[M] + high[M]) / 4, ok: L.ok });
+      low = high;
     }
-    // top face
-    const tc = lerpColor(COL.mayo.main, TOP_PINK, this.smoothP);
-    g.fillStyle(tc, 1).fillPoints([
-      { x: -w / 2, y }, { x: w / 2, y }, { x: w / 2 + d, y: y - rise }, { x: -w / 2 + d, y: y - rise },
-    ] as Phaser.Math.Vector2[], true);
-    for (let i = 0; i < 9; i++) {
-      g.fillStyle(0xf7c948, 1).fillCircle(rnd.realInRange(-w / 2 + 8, w / 2 + 4), y - rnd.realInRange(1, rise - 2), 2.6);
-    }
-    g.fillStyle(0x4f9a52, 1).fillRect(-6, y - 8, 12, 3).fillRect(2, y - 10, 3, 6);
-    // highlight on the front face edge
-    g.fillStyle(0xffffff, 0.25).fillRect(-w / 2, y, 5, -y);
+    const last = this.layers[this.layers.length - 1];
+    const top: Pt[] = xs.map((x, i) => ({ x, y: low[i] }));
+    for (let i = M; i >= 0; i--) top.push({ x: xs[i] + d, y: low[i] - rise });
+    g.fillStyle(last ? this.topColor(last) : COL.mayo.main, 1).fillPoints(top as Phaser.Math.Vector2[], true);
+    for (let k = 0; k < 14; k++) { const i = rnd.between(1, M - 1); g.fillStyle(0xf7c948, 1).fillCircle(xs[i] + rnd.realInRange(0, d), low[i] - rnd.realInRange(1, rise - 1), 2); }
+    const c = low[M >> 1];
+    g.fillStyle(0x4f9a52, 1).fillRect(-6, c - 9, 14, 2.4).fillRect(2, c - 13, 2.4, 8).fillRect(-3, c - 12, 2, 6);
+    g.fillStyle(0xffffff, 0.22).fillRect(-w / 2, low[0], 4, -low[0]);
+    return mids;
   }
 
   private reveal(cutLX: number): void {
     const s = this.dc.scale;
-    const w = 66;
-    const x0 = cutLX - w / 2 + 6, x1 = cutLX + w / 2 + 6;
-    // exposed cut face on the dish (recessed stripes)
-    const g = this.cutG;
-    g.clear();
-    const rec = 4;
-    g.fillStyle(0xeef2fa, 1);
-    {
-      const pts: Pt[] = [];
-      for (let i = 0; i <= 12; i++) { const x = x0 + ((x1 - x0) * i) / 12; pts.push({ x, y: this.arcY(BASE_Y, x) + 2 }); }
-      for (let i = 12; i >= 0; i--) { const x = x0 + ((x1 - x0) * i) / 12; pts.push({ x, y: this.arcY(this.topY, x) - 1 }); }
-      g.fillPoints(pts as Phaser.Math.Vector2[], true);
-    }
-    let y = this.arcY(BASE_Y, (x0 + x1) / 2) - 2;
-    for (const L of this.layers) {
-      const pal = L.id === 'mayo' ? COL.mayo : COL[L.id];
-      const h = THICK[L.id];
-      g.fillStyle(pal.main, 1).fillRect(x0 + 4, y - rec - h, x1 - x0 - 8, h + 0.5);
-      g.fillStyle(pal.shade, 0.9).fillRect(x1 - 10, y - rec - h, 6, h + 0.5);
-      g.fillStyle(0xffffff, 0.18).fillRect(x0 + 4, y - rec - h, 4, h + 0.5);
-      y -= h;
-    }
-    g.fillStyle(lerpColor(COL.mayo.main, TOP_PINK, this.smoothP), 1).fillEllipse((x0 + x1) / 2, y - rec, x1 - x0 - 8, 8);
-
-    // the slice itself, lifted out and set in front
-    const sx = this.dc.x + cutLX * s, sy = this.dc.y + this.arcY(BASE_Y, cutLX) * s;
-    const slice = this.add.container(sx, sy).setDepth(80).setScale(s);
+    const w = 150, k = 2.1;
+    const slice = this.add.container(this.dc.x + cutLX * s, this.dc.y + this.arcY(BASE_Y, cutLX) * s).setDepth(80).setScale(0.6);
     const sg = this.add.graphics();
-    this.drawSlice(sg, w, 1);
+    const mids = this.drawSlice(sg, w);
     slice.add(sg);
-    const tx = Math.min(W - 150, sx + 110), ty = this.belowPlateY() + 40;
-    const saucer = this.add.image(tx + 8, ty + 6, 'shuba.plate').setScale(S * 0.5).setDepth(75).setAlpha(0);
+    const tx = 250, ty = Math.round(this.T + (this.B - this.T) * 0.74);
+    // the dish steps back, the slice comes to the front on its own plate
+    this.tweens.add({ targets: [this.dc, ...this.dill], alpha: 0, duration: 420 });
+    const saucer = this.add.image(tx + 14, ty + 8, 'shuba.plate').setScale(S * 1.02).setDepth(75).setAlpha(0);
     this.tweens.add({ targets: saucer, alpha: 1, duration: 300 });
-    this.juice.arcTo(slice, tx, ty, 90, 700, () => {
+    this.tweens.add({ targets: slice, scale: k, duration: 760, ease: 'Sine.easeInOut' });
+    this.juice.arcTo(slice, tx, ty, 110, 760, () => {
       this.sfx('thud', { volume: 0.4 });
-      this.juice.sparkle(tx, ty - 60, FOCAL.gold, 14);
-      this.juice.sparkle(tx, ty - 30, 0xffffff, 10);
+      this.juice.sparkle(tx, ty - 200, FOCAL.gold, 14);
       this.sfx('sparkle', { volume: 0.7 });
-      this.time.delayedCall(250, () => this.sfx('chime', { volume: 0.5 }));
       this.setHint(this.tt('reveal'));
-      this.setStep('done');
-      this.time.delayedCall(2600, () => this.finish());
+      this.setStep('reveal');
+      // name the layers from the bottom up
+      const named = mids.filter((m) => m.id !== 'mayo');
+      let prev = ty + 38;
+      named.forEach((m, i) => {
+        const y = Math.min(prev - 34, ty + m.y * k);
+        prev = y;
+        this.time.delayedCall(160 + i * 170, () => {
+          const x = tx + (w / 2 + 14) * k + 34;
+          const line = this.add.rectangle((tx + (w / 2 + 14) * k + x) / 2 - 2, y, 24, 3, FOCAL.snow, 0.9).setDepth(82);
+          const t = this.add.text(x + 14, y, this.tt('l_' + m.id) + (m.ok ? '' : ' ?!'), {
+            fontFamily: FONT_UI, fontSize: '26px', fontStyle: 'bold', color: hex(m.ok ? FOCAL.snow : 0xffd08a), stroke: hex(FOCAL.woodDark), strokeThickness: 7,
+          }).setOrigin(0, 0.5).setDepth(82).setAlpha(0);
+          this.tweens.add({ targets: t, x, alpha: 1, duration: 260, ease: 'Back.easeOut' });
+          line.setScale(0, 1); this.tweens.add({ targets: line, scaleX: 1, duration: 200 });
+          this.sfx('pop', { volume: 0.4, pitch: 0.9 + i * 0.08 });
+        });
+      });
+      this.time.delayedCall(500 + named.length * 170, () => this.verdict());
     });
-    this.tweens.add({ targets: slice, scale: s * 1.25, duration: 700, ease: 'Sine.easeInOut' });
   }
 
-  private finish(): void {
-    const order = Math.max(0.4, 1 - 0.15 * this.wrong);
-    const covs = this.mayoCov.length ? this.mayoCov : [1];
-    const mayo = covs.reduce((a, c) => a + Math.min(1, c / 0.85), 0) / covs.length;
-    const quality = Phaser.Math.Clamp(0.1 + 0.55 * order + 0.35 * mayo, 0, 1);
-    this.complete({ quality }, { servedOn: dayKey() });
+  private quality(): number {
+    const avg = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 1);
+    const order = Phaser.Math.Clamp(1 - 0.22 * this.mistakes - 0.03 * this.wrong, 0.1, 1);
+    const even = avg(this.evens.map((e) => Math.min(1, e / 0.9)));
+    const mayo = avg(this.mayoCov.map((c) => Math.min(1, c / 0.85)));
+    const hands = Phaser.Math.Clamp(1 - 0.08 * this.fingers, 0.3, 1);
+    return 0.4 * order + 0.3 * even + 0.2 * mayo + 0.1 * hands;
   }
 
-  // ───────────────────────── dev jumps (?shuba=chop|layers|finish) ─────────────────────────
+  /** Grandma looks at the cross-section and says what she sees. */
+  private verdict(): void {
+    const avg = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 1);
+    const q = this.quality();
+    const key = this.mistakes >= 3 ? 'v_mess' : this.mistakes > 0 ? 'v_order' : avg(this.evens) < 0.74 ? 'v_hills'
+      : avg(this.mayoCov) < 0.66 ? 'v_dry' : this.fingers >= 4 ? 'v_fingers' : q < 0.82 ? 'v_good'
+        : this.variant === 'classic' ? 'v_best' : `v_${this.variant}`;
+    const g = new Granny(this, this.T);
+    g.enter(() => {
+      this.setHint('');
+      g.chew(() => {
+        g.say(this.tt(key));
+        this.verdictKey = key;
+        if (q >= 0.82) { this.juice.sparkle(g.c.x, this.T - 260, FOCAL.gold, 16); this.sfx('chime', { volume: 0.5 }); }
+        this.sfx('giggle', { volume: 0.4, pitch: 0.8 });
+        this.setStep('done');
+        let gone = false;
+        const end = () => { if (gone) return; gone = true; this.input.off('pointerup', end); this.complete({ quality: q }, { servedOn: dayKey() }); };
+        this.time.delayedCall(600, () => this.input.on('pointerup', end));
+        this.time.delayedCall(this.fast ? 1500 : 5200, end);
+      });
+    });
+  }
 
-  private jumpTo(to: 'chop' | 'layers' | 'finish'): void {
-    const filled = to === 'chop' ? GRATE : ROW;
-    for (const id of filled) {
+  // ───────────────────────── dev jumps (?shuba=chop|layers|finish|mess) ─────────────────────────
+
+  private jumpTo(to: 'chop' | 'layers' | 'finish' | 'mess'): void {
+    for (const id of to === 'chop' ? this.grateList : this.row) {
       const slot = this.rowSlot(id);
       const b = this.makeBowl(id, slot.x, slot.y);
       b.fill = 1; this.drawHeap(b);
       b.c.setScale(0.62);
     }
-    if (to === 'chop') {
-      this.grater.setVisible(false);
-      (this.children.getByName('graterShadow') as Phaser.GameObjects.Ellipse).setVisible(false);
-      this.board.setAlpha(1);
-      this.startChop(0);
-      return;
-    }
     this.grater.setVisible(false);
     (this.children.getByName('graterShadow') as Phaser.GameObjects.Ellipse).setVisible(false);
+    if (to === 'chop') { this.board.setAlpha(1); this.startChop(0); return; }
     if (to === 'layers') { this.startLayers(); return; }
     this.dc.setVisible(true);
-    for (const id of RECIPE) this.addLayer(id, true);
+    if (to === 'mess') { // a clumsy build, to check that the slice tells the truth
+      const ids: LayerId[] = ['beet', 'herring', 'mayo', 'onion', 'carrot', 'potato', 'mayo', 'egg', 'mayo'];
+      ids.forEach((id, i) => this.addLayer(id, true, id === 'mayo' ? undefined : this.lump(), i > 1));
+      this.mistakes = 3; this.evens = [0.4, 0.4]; this.mayoCov = [0.6];
+    } else {
+      for (const id of this.recipe) this.addLayer(id, true);
+      this.mayoCov = [1, 1, 1];
+    }
     this.rope(this.mayoG, [{ x: -90, y: -10 }, { x: 80, y: -20 }, { x: -60, y: 10 }, { x: 90, y: 14 }], 5);
-    this.mayoCov = [1, 1, 1];
-    this.layerIdx = RECIPE.length;
-    this.bowls.forEach((b) => { if (b.id !== 'egg') b.c.setVisible(false); else b.c.setX(W + 140); });
+    this.layerIdx = this.recipe.length;
+    this.bowls.forEach((b) => b.c.setAlpha(0));
     this.startFinish();
   }
 }

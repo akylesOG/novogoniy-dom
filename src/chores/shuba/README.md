@@ -1,23 +1,21 @@
 # shuba — Herring under a fur coat (селёдка под шубой)
 
-Kitchen chore, order 11, resets daily, par 120 s (`defaultStars(r, 120)`).
+Kitchen chore, order 11, resets daily, ~3 min. Stars depend only on the result: quality ≥ 0.82 → 3, ≥ 0.58 → 2, else 1.
 
-## Steps & gestures
-1. **Grate** (`swipe`, vertical strokes over the box grater): potato → carrot → beet → egg.
-   Every 85 units of travel = 1 stroke (7 per item): veg shrinks, shreds puff and fly into its enamel bowl,
-   the heap grows. Beet leaves pink specks on the oilcloth. Finished bowls line up at the bottom.
-2. **Chop** (tap the board, 6 taps each): herring fillet, then onion. Knife chops, the item gets shorter (crop), chunks fly into a bowl.
-3. **Layers** (`makeDraggable`): graph-paper recipe card (Marck Script) shows
-   herring → onion → potato → mayo → carrot → mayo → beet → mayo. Drag a bowl onto the plate → it tips, the layer
-   grows on the 3/4-view dish (visible stripes). Wrong bowl → wobble + `wrong` + the card entry glows (quality −0.15).
-   Mayo: drag the squeeze bottle (flips nozzle-down) over the top; a mayo rope is drawn; release with ≥ 50 % coverage to set the layer.
-4. **Finish** (dish zooms ×1.4): smooth the top with the spoon (`swipe`, ~950 units) → glossy pale-pink top;
-   tap to sprinkle egg (5 taps); drag 3 dill sprigs onto the top; draw a mayo snowflake (`drawPath`, 3 strokes over a dotted guide).
-5. **Reveal**: swipe the knife down → a layered slice lifts onto a saucer, sparkle → `complete({quality}, {servedOn})`.
+## Steps (`__shubaStep`)
+1. `recipe` card (plus Grandma's request on replays).
+2. `grate:*`: slide the vegetable up and down the box grater; only real travel along the blades counts. Leaving the side of the
+   grater, or rushing with the last small piece → "careful, fingers!" and the stroke does not count.
+3. `chop:*`: herring, onion (6 taps each).
+4. `layers`: herring, onion, potato, mayo, carrot, mayo, egg, mayo, beet, mayo. A wrong bowl is refused once ("check the card");
+   dropping it again puts it in anyway (≈ on the card). Each vegetable lands as a lump: push it flat with the spoon, evenness meter,
+   auto-done at 92 %, "Good enough" from 55 %. Mayo is thin where the bottle missed.
+5. `smooth`, `yolk`, `dill`, (`ruby`), `snow`, `cut`.
+6. `reveal`: the cross-section is drawn from the layers really built (order, hills, thin mayo), labels, Grandma's verdict → `done`.
 
-Quality = 0.1 + 0.55·max(0.4, 1 − 0.15·wrongPicks) + 0.35·avg(min(1, mayoCoverage/0.85)).
+Quality = 0.4 order (−0.22 per mistake, −0.03 per refused pick) + 0.3 evenness + 0.2 mayo + 0.1 fingers.
+Variants by `timesDone`: classic, then ruby (pomegranate) → apple (extra layer) → tree (draw a tree) → …
 
-## Testing
-- `node scripts/e2e/shuba.mjs [--time 17:00] [--lang en]` — full play-through incl. one wrong pick; shots in `tests/shots/e2e/shuba-*.png`.
-- Dev jumps: `?scene=chore:shuba&shuba=chop|layers|finish`.
-- `window.__shubaStep` / `window.__shubaInfo()` expose the current step and world positions for scripts.
+## Test
+`node scripts/e2e/shuba.mjs [--lang en] [--var ruby|apple|tree]`. URL: `shubaFast=1`, `shubaVar=<variant>`,
+`shuba=chop|layers|finish|mess` (jumps; `mess` = a clumsy build). Hooks: `window.__shubaStep`, `window.__shubaInfo()`.

@@ -1,5 +1,4 @@
 import type { ChoreDef, HubAssets } from '../../core/registry';
-import { defaultStars } from '../../core/stars';
 import { hubRect } from '../../scenes/hub/layout';
 import ShubaScene from './Scene';
 import strings from './i18n';
@@ -14,7 +13,8 @@ const def: ChoreDef = {
   order: 11,
   scene: ShubaScene,
   strings,
-  stars: (r) => defaultStars(r, 120),
+  // real cooking takes its time: only the result counts, never the clock
+  stars: (r) => (r.quality >= 0.82 ? 3 : r.quality >= 0.58 ? 2 : 1),
   resets: 'daily',
   hubState: (_save, doneToday) => {
     if (!doneToday) return null;
