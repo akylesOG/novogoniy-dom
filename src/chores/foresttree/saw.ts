@@ -106,10 +106,15 @@ export function buildSaw(s: ForestTreeScene): void {
   };
   const grips = () => {
     // arms reach for the handles, bodies rock with the blade
-    const on = ph === 'saw' || ph === 'jam'; if (!on) return; const a = handle(-1), b = handle(1);
+    const on = ph === 'saw' || ph === 'jam', kr = (kid.list[1] as Phaser.GameObjects.Container).list as Phaser.GameObjects.Container[]; if (!on) { for (const m of [kr[3], kr[4], fo.armL, fo.armR]) m.scaleY = Math.abs(m.scaleX); return; } const a = handle(-1), b = handle(1);
     kid.x = kx0 + S * 9; kid.angle = 3 + S * 9 + bend * 4; fo.x = fx0 + S * 8; fo.angle = -3 + S * 8; fo.rig.x = 0;
-    const kl = (dx: number) => { const sx = kid.x + dx * 0.5 + 95 * 0.5 * 2 * Math.sin(kid.angle * D2R), sy = kid.y - 95; return Math.atan2(-(a.x + 2 - sx), a.y - 8 - sy) / D2R - kid.angle; }; kidArms(kid, kl(-50) * 0.92, kl(50));
-    const fl = (dx: number) => { const sx = fo.x + dx * 0.53 + 159 * Math.sin(fo.angle * D2R), sy = fo.y - 159; return Math.atan2(b.x - 2 - sx, b.y - 8 - sy) / D2R + fo.angle; }; fo.armR.angle = fl(-74); fo.armL.angle = fl(74) * 0.95;
+    // aim each arm from its real shoulder and stretch it a little, so the hand closes on the handle (len = shoulder → palm)
+    const wm = gripG.getWorldTransformMatrix(), reach = (arm: Phaser.GameObjects.Container | Phaser.GameObjects.Image, len: number, h: { x: number; y: number }, dy: number) => {
+      const w = wm.transformPoint(h.x, h.y + dy), q = arm.parentContainer.getWorldTransformMatrix().applyInverse(w.x, w.y), dx = q.x - arm.x, y = q.y - arm.y, base = Math.abs(arm.scaleX);
+      arm.angle = Math.atan2(-dx, y) / D2R; arm.scaleY = base * Phaser.Math.Clamp(Math.hypot(dx, y) / len, 0.72, 1.35);
+    };
+    reach(kr[3], 88, a, -2); reach(kr[4], 88, a, -12);
+    reach(fo.armR, 132, b, -2); reach(fo.armL, 132, b, -12);
   };
 
   // ── guide arrow for the first strokes
