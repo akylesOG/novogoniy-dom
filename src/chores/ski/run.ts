@@ -73,7 +73,11 @@ export class Run {
     this.warnIcon = text(s, 0, 0, '', 44); const wg = s.add.graphics(); wg.fillStyle(0xd9502f, 0.94).fillCircle(0, 0, 44).lineStyle(4, 0xfff0d0, 0.95).strokeCircle(0, 0, 44); this.warnBox = s.add.container(W - 74, H * 0.42, [wg, this.warnIcon]).setDepth(D).setVisible(false);
     const gate = s.add.image(150, 0, 'ski.gate').setOrigin(0.5, 0.97).setScale(0.86); gate.y = c.y(150) + 4; w.back.add([gate, text(s, 150, gate.y - 262, host.tt('start'), 36)]);
     this.x = 0; this.y = this.cy = c.y(0); sound.start(set.route); this.kid.to(R.stand(0), 1); this.hint('tap', 99); this.frame(0.016);
-    const inp = s.input; inp.addPointer(1); inp.on('pointerdown', this.down, this); inp.on('pointerup', this.up, this); inp.on('pointerupoutside', this.up, this); inp.on('pointermove', this.move, this);
+    const inp = s.input;
+    // second thumb only while skiing (the rest of the game is single-touch): pointers = mouse + one touch by default
+    const mgr = inp.manager as { pointers: Phaser.Input.Pointer[]; pointersTotal: number; activePointer: Phaser.Input.Pointer }, had = mgr.pointers.length;
+    if (had < 3) { inp.addPointer(3 - had); s.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { mgr.pointersTotal -= mgr.pointers.length - had; mgr.pointers.length = had; mgr.activePointer = mgr.pointers[0]; }); }
+    inp.on('pointerdown', this.down, this); inp.on('pointerup', this.up, this); inp.on('pointerupoutside', this.up, this); inp.on('pointermove', this.move, this);
     const kd = (e: KeyboardEvent) => { if (e.repeat) return; const k = ({ ArrowLeft: 0, KeyA: 0, ArrowRight: 1, KeyD: 1, ArrowDown: 2, Space: 3 } as Record<string, number>)[e.code]; if (k === undefined) return; if (k === 3) this.doAction(); else this.press(90 + k, k % 2, 0); }, ku = (e: KeyboardEvent) => { const k = ({ ArrowLeft: 0, KeyA: 0, ArrowRight: 1, KeyD: 1, ArrowDown: 2 } as Record<string, number>)[e.code]; if (k !== undefined) this.release(90 + k); }; s.input.keyboard?.on('keydown', kd); s.input.keyboard?.on('keyup', ku);
     s.events.once('shutdown', () => sound.stop());
   }
