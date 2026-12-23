@@ -32,6 +32,9 @@ export function choresAt(p: PlaceId): ChoreDef[] {
   return placeChores(p).filter((c) => !c.debugOnly || debug.debug);
 }
 
+/** ?forestAll=1 opens the forest lobby before any forest chore exists (preview / tests). */
+const FOREST_PREVIEW = new URLSearchParams(location.search).get('forestAll') === '1';
+
 const SPOTS: SpotId[] = ['home', 'pond', 'fair', 'forest'];
 const D = { ground: 0, objects: 10, lit: 11, glow: 12, ride: 13, roof: 14, mover: 100, pills: 1500, card: 3000 } as const;
 
@@ -240,7 +243,7 @@ export default class MapScene extends Phaser.Scene {
     for (const id of SPOTS) {
       const sp = this.L.spots[id];
       const list = id === 'home' ? [] : choresAt(id);
-      const soon = id !== 'home' && list.length === 0;
+      const soon = id !== 'home' && list.length === 0 && !(id === 'forest' && FOREST_PREVIEW);
       const allDone = list.length > 0 && list.every((c) => store.isDoneToday(c.id));
       const c = this.add.container(sp.pill.x, sp.pill.y).setDepth(D.pills);
       const txt = this.add.text(0, 0, tt(id), { fontFamily: FONT_UI, fontSize: '27px', fontStyle: 'bold', color: hex(FOCAL.snow) }).setOrigin(0.5);
@@ -309,9 +312,9 @@ export default class MapScene extends Phaser.Scene {
     if (pillC) this.juice.pop(pillC, 0.1);
     if (id === 'home') { audio.play('tap'); this.walkTo('home', 'hub'); return; }
     const list = choresAt(id);
-    if (list.length === 0) { this.soon(id); return; }
+    if (list.length === 0 && !(id === 'forest' && FOREST_PREVIEW)) { this.soon(id); return; }
     audio.play('tap');
-    if (id === 'pond') this.walkTo(id, 'pond'); // the pond is its own lobby scene
+    if (id === 'pond' || id === 'forest') this.walkTo(id, id); // these are their own lobby scenes
     else if (list.length === 1) this.walkTo(id, choreKey(list[0].id));
     else this.openCard(id, list);
   }
@@ -481,7 +484,7 @@ export default class MapScene extends Phaser.Scene {
     const spots = SPOTS.map((id) => {
       const sp = this.L.spots[id];
       const list = id === 'home' ? [] : choresAt(id);
-      return { id, pill: sp.pill, hit: sp.hit, door: sp.door, chores: list.map((c) => c.id), soon: id !== 'home' && list.length === 0 };
+      return { id, pill: sp.pill, hit: sp.hit, door: sp.door, chores: list.map((c) => c.id), soon: id !== 'home' && list.length === 0 && !(id === 'forest' && FOREST_PREVIEW) };
     });
     (window as unknown as { __map?: unknown }).__map = {
       state: this.state,
