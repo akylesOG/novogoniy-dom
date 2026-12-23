@@ -10,6 +10,7 @@
  *   <out>/<scene>_<HHMM>_<lang>.png  (':' in scene keys becomes '-')
  * Prints the list of files. Exit code 1 if any scene failed to become ready or threw a page error.
  */
+import { gpuLaunch } from './lib/browser.mjs';
 import { createServer } from 'vite';
 import { chromium, webkit, devices } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
@@ -35,7 +36,7 @@ await server.listen();
 const addr = server.httpServer.address();
 const base = `http://127.0.0.1:${addr.port}/`;
 
-const browser = await engine.launch();
+const browser = await engine.launch(engine === chromium ? gpuLaunch : {});
 // Default = iPhone 15 as a home-screen app (full 393×852, no browser bars). --safari = inside Safari (393×659).
 const viewport = args.safari ? { width: 393, height: 659 } : { width: 393, height: 852 };
 const { defaultBrowserType: _ignored, ...iphone } = devices['iPhone 15'];

@@ -15,6 +15,7 @@
  *
  * Errors from the page are collected in g.errors; h.close() prints them and sets process.exitCode = 1.
  */
+import { gpuLaunch } from './browser.mjs';
 import { createServer } from 'vite';
 import { chromium, webkit, devices } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
@@ -32,7 +33,7 @@ export async function startHarness({ engine = 'chromium', safari = false } = {})
   const server = await createServer({ server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' });
   await server.listen();
   const base = `http://127.0.0.1:${server.httpServer.address().port}/`;
-  const browser = await (engine === 'webkit' ? webkit : chromium).launch();
+  const browser = await (engine === 'webkit' ? webkit.launch() : chromium.launch(gpuLaunch));
   const { defaultBrowserType: _d, ...iphone } = devices['iPhone 15'];
   const ctx = await browser.newContext({ ...iphone, viewport: safari ? { width: 393, height: 659 } : { width: 393, height: 852 } });
   const shotDir = resolve('tests/shots/e2e');
