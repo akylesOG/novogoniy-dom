@@ -49,7 +49,7 @@ try {
   const g = await measure('night-blizzard', { weather: 'blizzard' }, 450, true);
   // phase cross-fade (normally triggered by the 30 s clock check)
   await ev(g, () => window.__world.setPhase('dusk', 300));
-  await g.page.waitForFunction(() => window.__game.scene.getScene('start').children.list.some((o) => o.depth === -1000 && o.texture?.key === 'world.sky.dusk'), null, { timeout: 30000 });
+  await g.page.waitForFunction(() => window.__game.scene.getScene('start').children.list.some((o) => o.depth === -1000 && o.texture?.key?.startsWith('world.sky.dusk')), null, { timeout: 30000 });
   assert.equal((await ev(g, () => window.__world.stats())).phase, 'dusk');
   try { await g.shot('world-crossfade-dusk'); } catch { /* busy machine */ }
   // scene restart must not leak backdrops / emitters
