@@ -20,7 +20,7 @@ try {
   await enter(); assert.equal((await F()).awake, false, 'arrives in blue dusk'); await g.shot('fair-0-asleep'); await awake(); await g.wait(1200); await g.shot('fair-1-lobby');
   let f = await F(); for (const id of ALL) assert.ok(f.spots.includes(id) && f.pos[id], 'spot ' + id); console.log('✓ map → fair, the lights woke; places:', f.spots.join(','));
 
-  await g.tap(650, f.H * 0.85); await g.page.waitForFunction((a) => window.__fair.at > a + 60 && !window.__fair.walking, f.at, { timeout: T });
+  await g.tap(560, f.H * 0.795); await g.page.waitForFunction((a) => window.__fair.at > a + 60 && !window.__fair.walking, f.at, { timeout: T });
   const a0 = (await F()).at; await g.drag([[600, f.H * 0.86], [200, f.H * 0.86]]); assert.ok((await F()).at > a0 + 200, 'drag looks around'); console.log('✓ walk, drag');
 
   for (const [name, x] of [['bublik', 450], ['furnace', 60], ['petrushka', 800], ['cat', 1090], ['bell', 1850], ['tea', 2030], ['wheel', 3115], ['ded', 1385], ['sneg', 1385], ['verse', 1385], ['skate', 1385], ['fir', 1385]]) {
