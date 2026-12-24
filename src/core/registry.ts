@@ -6,8 +6,8 @@ import type { Rect } from './input';
 export type Room = 'kitchen' | 'treeRoom' | 'yard' | 'outside' | PlaceId;
 
 /** Places away from home, reached from the village map (scene 'map'). Chores with these rooms do NOT appear in the hub. */
-export type PlaceId = 'pond' | 'forest' | 'fair';
-export const PLACES: readonly PlaceId[] = ['pond', 'forest', 'fair'];
+export type PlaceId = 'pond' | 'forest' | 'fair' | 'mountain';
+export const PLACES: readonly PlaceId[] = ['pond', 'forest', 'fair', 'mountain'];
 export const isPlace = (r: Room): r is PlaceId => (PLACES as readonly string[]).includes(r);
 /** Chores shown in the hub (home rooms only). */
 export const homeChores = (): ChoreDef[] => chores.filter((c) => !isPlace(c.room));

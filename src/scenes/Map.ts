@@ -19,6 +19,7 @@ import {
   type Anchors,
 } from './map/art';
 import strings from './map/i18n';
+import { addPeak } from './map/mountain';
 import { densify, mapLayout, pathLength, pointAt, routeBetween, type MapLayout, type Pt, type SpotId } from './map/layout';
 
 registerStrings('map', strings);
@@ -36,9 +37,11 @@ export function choresAt(p: PlaceId): ChoreDef[] {
 const FOREST_PREVIEW = new URLSearchParams(location.search).get('forestAll') === '1';
 /** ?fairAll=1 does the same for the fair. */
 const FAIR_PREVIEW = new URLSearchParams(location.search).get('fairAll') === '1';
-const isPreview = (id: SpotId): boolean => (id === 'forest' && FOREST_PREVIEW) || (id === 'fair' && FAIR_PREVIEW);
+/** ?mountainAll=1 — and for the mountain. */
+const MOUNTAIN_PREVIEW = new URLSearchParams(location.search).get('mountainAll') === '1';
+const isPreview = (id: SpotId): boolean => (id === 'forest' && FOREST_PREVIEW) || (id === 'fair' && FAIR_PREVIEW) || (id === 'mountain' && MOUNTAIN_PREVIEW);
 
-const SPOTS: SpotId[] = ['home', 'pond', 'fair', 'forest'];
+const SPOTS: SpotId[] = ['home', 'pond', 'fair', 'forest', 'mountain'];
 const D = { ground: 0, objects: 10, lit: 11, glow: 12, ride: 13, roof: 14, mover: 100, pills: 1500, card: 3000 } as const;
 
 /**
@@ -46,7 +49,7 @@ const D = { ground: 0, objects: 10, lit: 11, glow: 12, ride: 13, roof: 14, mover
  *   - an illustrated winter village: our house, the frozen pond, the forest edge, the fair square, a church, a sleigh on the road
  *   - each place has a name pill; tap → the kid walks there along the road (tap again to skip) → the place's chore
  *     (one chore: opens it; several: a small card to pick; none yet: «Скоро!»)
- *   - chores with room 'pond' | 'forest' | 'fair' appear here automatically (registry placeChores); exitToHub() of a
+ *   - chores with room 'pond' | 'forest' | 'fair' | 'mountain' appear here automatically (registry placeChores); exitToHub() of a
  *     place chore returns here with { at: room } so the kid stands at that place
  *   - ← and «Дом» go back to the hub
  */
@@ -96,6 +99,7 @@ export default class MapScene extends Phaser.Scene {
 
     addBackdrop(this, { kind: 'outdoor', snow: false, horizon: Phaser.Math.Clamp(1 - (L.top - 140) / H, 0.6, 0.95) });
     bakeGround(this, L);
+    addPeak(this, L, this.ph, D.ground - 1);
     const anchors = bakeObjects(this, L);
     this.add.image(0, L.top - 30, groundKey(L)).setOrigin(0).setDepth(D.ground).setTint(groundTint(this.ph));
     this.add.image(0, objTop(L), objectsKey(L)).setOrigin(0).setDepth(D.objects).setTint(EXTERIOR_TINT[this.ph]);
@@ -317,7 +321,7 @@ export default class MapScene extends Phaser.Scene {
     const list = choresAt(id);
     if (list.length === 0 && !isPreview(id)) { this.soon(id); return; }
     audio.play('tap');
-    if (id === 'pond' || id === 'forest' || id === 'fair') this.walkTo(id, id); // these are their own lobby scenes
+    if (id === 'pond' || id === 'forest' || id === 'fair' || id === 'mountain') this.walkTo(id, id); // these are their own lobby scenes
     else if (list.length === 1) this.walkTo(id, choreKey(list[0].id));
     else this.openCard(id, list);
   }

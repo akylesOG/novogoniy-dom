@@ -131,12 +131,13 @@ export abstract class ChoreScene extends Phaser.Scene {
     this.tweens.add({ targets: card, alpha: 1, y: cy, duration: 420, ease: 'Back.easeOut' });
   }
 
-  /** Back home — or, for a chore at a village place ('pond' / 'forest' / 'fair' → their lobby). */
+  /** Back home — or, for a chore at a village place ('pond' / 'forest' / 'fair' / 'mountain' → their lobby). */
   protected exitToHub(): void {
     const room = choreById(this.choreId)?.room;
     if (room === 'pond' && this.scene.manager.keys['pond']) fadeTo(this, 'pond');
     else if (room === 'forest' && this.scene.manager.keys['forest']) fadeTo(this, 'forest', { at: this.choreId });
     else if (room === 'fair' && this.scene.manager.keys['fair']) fadeTo(this, 'fair', { at: this.choreId });
+    else if (room === 'mountain' && this.scene.manager.keys['mountain']) fadeTo(this, 'mountain', { at: this.choreId });
     else if (room && isPlace(room) && this.scene.manager.keys['map']) fadeTo(this, 'map', { at: room });
     else fadeTo(this, 'hub');
   }

@@ -1,0 +1,10 @@
+import { audio, type Note } from '../../core/audio';
+let ready = false;
+/** Height and silence: long breaths of a glassy pad, a few celesta notes far apart, one low bell. Original. */
+export function registerMountainMusic(): void {
+  if (ready) return; ready = true;
+  audio.registerInstrument('mountain.air', (ctx, out, f, t, dur, vel) => { const g = ctx.createGain(), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(420, t); lp.frequency.linearRampToValueAtTime(1500, t + dur * 0.5); lp.frequency.linearRampToValueAtTime(420, t + dur + 1.2); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.05 * vel, t + Math.min(1.6, dur * 0.4)); g.gain.setValueAtTime(0.05 * vel, t + dur * 0.8); g.gain.linearRampToValueAtTime(0, t + dur + 1.3); lp.connect(g).connect(out); for (const c of [-7, 6]) { const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = f; o.detune.value = c; o.connect(lp); o.start(t); o.stop(t + dur + 1.4); } });
+  const roots = [[50, 57, 66], [47, 54, 62], [43, 50, 59], [45, 52, 61], [50, 57, 66], [54, 57, 61], [43, 55, 59], [45, 52, 57]], pad = (k: number): Note[] => roots.map((r): Note => [r[k], 8, 0.8]);
+  const mel: Note[] = [[78, 3, 0.7], [81, 1, 0.5], [88, 4, 0.6], [85, 2, 0.6], [81, 2, 0.5], [78, 4, 0.6], [79, 3, 0.7], [78, 1, 0.5], [74, 4, 0.6], [76, 2, 0.6], [73, 2, 0.5], [69, 4, 0.6], [78, 3, 0.7], [81, 1, 0.5], [90, 4, 0.7], [88, 2, 0.6], [85, 2, 0.6], [81, 4, 0.6], [83, 3, 0.7], [79, 1, 0.5], [78, 2, 0.6], [74, 2, 0.5], [76, 6, 0.6], [null, 2]];
+  audio.registerTrack({ id: 'mountain', bpm: 66, gapBeats: 6, voices: [{ instrument: 'mountain.air', volume: 1, notes: pad(0) }, { instrument: 'mountain.air', volume: 0.8, notes: pad(1) }, { instrument: 'mountain.air', volume: 0.6, notes: pad(2) }, { instrument: 'celesta', volume: 0.55, notes: mel }, { instrument: 'musicbox', volume: 0.16, notes: [[null, 1.5], ...mel.map(([m, l]): Note => [m === null ? null : m + 12, l, 0.4])] }, { instrument: 'sleigh', volume: 0.06, notes: roots.flatMap((): Note[] => [[null, 6], [96, 1, 0.3], [null, 1]]) }] });
+}

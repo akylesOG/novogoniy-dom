@@ -82,12 +82,19 @@ export function mapLayout(h: number): MapLayout {
       hit: { x: at(0.16, 0.08).x, y: at(0.16, 0.08).y, w: 260, h: 140 * k },
       door: at(0.32, 0.06),
     },
+    mountain: {
+      id: 'mountain', x: at(0.52, 0).x, y: top,
+      pill: at(0.5, 0.034),
+      hit: { x: at(0.53, 0).x, y: top - 58 * k, w: 270, h: 150 * k },
+      door: at(0.415, 0.05),
+    },
   };
 
   const lanes = [
     [at(0.495, 0.82), at(0.43, 0.86), spots.home.door],
     [at(0.485, 0.42), spots.pond.door],
     [at(0.515, 0.57), spots.fair.door],
+    [at(0.36, 0.115), at(0.385, 0.075), spots.mountain.door, at(0.43, 0.012)],
   ];
 
   const houses = [
