@@ -1,12 +1,14 @@
 import { audio } from '../../core/audio';
 import { store } from '../../core/save';
 import { envGain, filter, noise, noiseBuffer, osc } from '../../audio/util';
-import type { RouteId } from './course';
+import type { RegionId } from './data';
+
+type Tune = 'birch' | 'evening' | 'ridge';
+const TUNE_OF: Record<RegionId, Tune> = { birch: 'birch', ravine: 'ridge', river: 'evening', pines: 'evening', ridge: 'ridge' };
 
 /**
- * The music IS the skiing: every push plays the next beat of a tune, so a steady rhythm literally makes music, and
- * flow brings in the bass, the sleigh bells and an accordion. Tunes: «Во поле берёза стояла», «Коробейники» (both
- * traditional) and an original for the evening route.
+ * The ride plays its own tune: a lone balalaika at the dog's trot; every clean swing in a row brings in the bass, the
+ * sleigh bells and an accordion. Tunes: «Во поле берёза стояла», «Коробейники» (both traditional) and an original.
  */
 type Beat = { n: [number, number][]; c: number; m?: boolean };
 /** "A4 A4" two eighths, "G4" a quarter, "~ C5" tied then eighth; chord root as midi, lower-case = minor */
@@ -18,13 +20,13 @@ function tune(src: string): Beat[] {
     return { c: root, m: low, n: ns.map((q, i) => [q === '~' ? 0 : midi(q), i / ns.length] as [number, number]).filter((q) => q[0] > 0) };
   });
 }
-const TUNES: Record<RouteId, Beat[]> = {
+const TUNES: Record<Tune, Beat[]> = {
   birch: tune(`d A4 A4|d A4 A4|g G4|d F4 F4|A E4|d D4 | d A4 A4|F C5 A4|g G4|d F4 F4|A E4|d D4 | A E4|d ~ F4|g G4|d F4 F4|A E4|d D4 | A E4|d ~ F4|g G4|d F4 F4|A E4|d D4`),
   ridge: tune(`a E5|a B4 C5|E D5|E C5 B4|a A4|a A4 C5|a E5|a D5 C5|E B4|E ~ C5|E D5|E E5|a C5|a A4|a A4|a ~ | d D5|d ~ F5|d A5|d G5 F5|C E5|C ~ C5|C E5|C D5 C5|E B4|E B4 C5|E D5|E E5|a C5|a A4|a A4|a ~`),
   evening: tune(`e B4|e E5 D5|e B4|e G4|C E4|C G4 A4|G B4|G ~ | a C5|a B4 A4|e G4|e B4|D A4|D G4 F#4|e E4|e ~ | G D5|G B4 D5|D A4|D F#4 A4|C G4|C E4 G4|B F#4|B ~ | e E5|e D5 B4|a C5|a B4 A4|e G4|B F#4|e E4|e ~`),
 };
 
-const st = { route: 'birch' as RouteId, i: 0, beat: null as Beat | null, T: 0.6, lvl: 0, sour: 0, short: false };
+const st = { route: 'birch' as Tune, i: 0, beat: null as Beat | null, T: 0.6, lvl: 0, sour: 0, short: false };
 const freq = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 /** plucked string with a little body: balalaika-ish */
 function pluck(ctx: AudioContext, out: AudioNode, f: number, t: number, v: number, d = 0.5): void {
@@ -48,23 +50,21 @@ audio.registerSfx('ski.beat', (ctx, out, { volume }) => {
 });
 /** rising harp for jumps, medals, meetings */
 audio.registerSfx('ski.gliss', (ctx, out, { volume, pitch }) => { [0, 3, 7, 10, 12, 15, 19, 24].forEach((q, i) => pluck(ctx, out, 293.7 * pitch * Math.pow(2, q / 12), ctx.currentTime + i * 0.045, volume * 0.6, 0.6)); });
-audio.registerSfx('ski.push', (ctx, out, { volume, pitch }) => {
-  const t = ctx.currentTime, g = envGain(ctx, out, t, 0.018, 0.3 * volume, 0.24), bp = filter(ctx, g, 'bandpass', 1500 * pitch, 0.8);
-  bp.frequency.setValueAtTime(2600 * pitch, t); bp.frequency.exponentialRampToValueAtTime(900 * pitch, t + 0.2); noise(ctx, bp, t, 0.28);
-  const g2 = envGain(ctx, out, t, 0.004, 0.2 * volume, 0.07); osc(ctx, g2, 'sine', 120 * pitch, t, 0.08, 62);
-});
-audio.registerSfx('ski.heart', (ctx, out, { volume }) => { for (const [at, v] of [[0, 1], [0.16, 0.65]]) { const t = ctx.currentTime + at, g = envGain(ctx, out, t, 0.008, 0.55 * v * volume, 0.12); osc(ctx, g, 'sine', 78, t, 0.13, 44); const h = envGain(ctx, out, t, 0.004, 0.06 * v * volume, 0.05); osc(ctx, h, 'triangle', 190, t, 0.06, 90); } });
 audio.registerSfx('ski.can', (ctx, out, { volume, pitch }) => { const t = ctx.currentTime; for (const [r, v, d] of [[1, 0.13, 0.35], [1.51, 0.1, 0.28], [2.76, 0.07, 0.2], [4.1, 0.04, 0.12]]) osc(ctx, envGain(ctx, out, t, 0.001, v * volume, d), 'square', 640 * pitch * r, t, d); noise(ctx, filter(ctx, envGain(ctx, out, t, 0.001, 0.2 * volume, 0.05), 'highpass', 2500), t, 0.06); });
-/** a small voice: two or three sung syllables through moving formants; «Лыж-ню-у!» */
-audio.registerSfx('ski.shout', (ctx, out, { volume, pitch }) => {
-  let t = ctx.currentTime;
-  for (const [len, f0, f1, a, b] of [[0.13, 300, 330, 380, 1700], [0.42, 420, 330, 330, 900]]) {
-    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.3 * volume, t + 0.03); g.gain.setValueAtTime(0.3 * volume, t + len * 0.7); g.gain.linearRampToValueAtTime(0.0001, t + len); g.connect(out);
-    for (const [F, q, v] of [[a, 5, 1], [b, 7, 0.6], [2700, 8, 0.2]]) { const vg = ctx.createGain(); vg.gain.value = v; vg.connect(g); osc(ctx, filter(ctx, vg, 'bandpass', F * Math.sqrt(pitch), q), 'sawtooth', f0 * pitch, t, len, f1 * pitch); }
-    t += len + 0.03;
-  }
-});
 audio.registerSfx('ski.elk', (ctx, out, { volume }) => { const t = ctx.currentTime, g = envGain(ctx, out, t, 0.12, 0.28 * volume, 0.9), lp = filter(ctx, g, 'lowpass', 700, 3); osc(ctx, lp, 'sawtooth', 96, t, 1, 150, 0.4); });
+
+/** «Гав!» — a round voice with a small growl in front */
+audio.registerSfx('ski.bark', (ctx, out, { volume, pitch }) => { for (const [at, v] of [[0, 1], [0.17, 0.8]]) { const t = ctx.currentTime + at, g = envGain(ctx, out, t, 0.012, 0.34 * v * volume, 0.12), f = filter(ctx, g, 'bandpass', 900 * pitch, 1.4); osc(ctx, f, 'sawtooth', 330 * pitch, t, 0.14, 170 * pitch); f.frequency.setValueAtTime(520 * pitch, t); f.frequency.linearRampToValueAtTime(1250 * pitch, t + 0.04); f.frequency.linearRampToValueAtTime(500 * pitch, t + 0.13); noise(ctx, filter(ctx, envGain(ctx, out, t, 0.004, 0.07 * v * volume, 0.06), 'bandpass', 1500, 1), t, 0.07); } });
+audio.registerSfx('ski.whine', (ctx, out, { volume, pitch }) => { const t = ctx.currentTime, g = envGain(ctx, out, t, 0.06, 0.12 * volume, 0.4); osc(ctx, g, 'triangle', 620 * pitch, t, 0.45, 980 * pitch, 0.2); });
+audio.registerSfx('ski.mew', (ctx, out, { volume, pitch }) => { const t = ctx.currentTime, g = envGain(ctx, out, t, 0.05, 0.16 * volume, 0.35), f = filter(ctx, g, 'bandpass', 1500, 2); osc(ctx, f, 'sawtooth', 760 * pitch, t, 0.4, 520 * pitch); });
+/** cone picked up: a plucked note climbing the scale while you keep the line */
+audio.registerSfx('ski.pick', (ctx, out, { volume, pitch }) => { const t = ctx.currentTime; pluck(ctx, out, 587.3 * pitch, t, volume * 0.55, 0.3); });
+audio.registerSfx('ski.mail', (ctx, out, { volume, pitch }) => { const t = ctx.currentTime; for (const [at, f] of [[0, 784], [0.09, 988], [0.18, 1175], [0.3, 1568]]) { osc(ctx, envGain(ctx, out, t + at, 0.004, 0.13 * volume, 0.5), 'sine', f * pitch, t + at, 0.5); osc(ctx, envGain(ctx, out, t + at, 0.004, 0.04 * volume, 0.25), 'triangle', f * 2 * pitch, t + at, 0.3); } });
+audio.registerSfx('ski.hop', (ctx, out, { volume, pitch }) => { const t = ctx.currentTime, bp = filter(ctx, envGain(ctx, out, t, 0.02, 0.24 * volume, 0.2), 'bandpass', 900 * pitch, 0.9); bp.frequency.setValueAtTime(700, t); bp.frequency.exponentialRampToValueAtTime(2600 * pitch, t + 0.16); noise(ctx, bp, t, 0.22); });
+audio.registerSfx('ski.land', (ctx, out, { volume, pitch }) => { const t = ctx.currentTime; noise(ctx, filter(ctx, envGain(ctx, out, t, 0.006, 0.4 * volume, 0.2), 'lowpass', 1300 * pitch, 0.7), t, 0.24); osc(ctx, envGain(ctx, out, t, 0.004, 0.24 * volume, 0.12), 'sine', 96, t, 0.13, 46); });
+audio.registerSfx('ski.crack', (ctx, out, { volume, pitch }) => { const t = ctx.currentTime; for (let i = 0; i < 5; i++) osc(ctx, envGain(ctx, out, t + i * 0.028, 0.001, 0.09 * volume, 0.14), 'triangle', (2300 + i * 610) * pitch, t + i * 0.028, 0.15); });
+audio.registerSfx('ski.jingle', (ctx, out, { volume, pitch }) => { const t = ctx.currentTime; for (const [at, v] of [[0, 1], [0.1, 0.7]]) for (const f of [3100, 4170, 5230]) osc(ctx, envGain(ctx, out, t + at, 0.002, 0.025 * v * volume, 0.16), 'sine', f * pitch, t + at, 0.18); });
+audio.registerSfx('ski.splash', (ctx, out, { volume }) => { const t = ctx.currentTime, f = filter(ctx, envGain(ctx, out, t, 0.01, 0.4 * volume, 0.5), 'lowpass', 2400, 1); f.frequency.setValueAtTime(3200, t); f.frequency.exponentialRampToValueAtTime(500, t + 0.45); noise(ctx, f, t, 0.55); for (let i = 0; i < 4; i++) osc(ctx, envGain(ctx, out, t + 0.12 + i * 0.07, 0.004, 0.07 * volume, 0.07), 'sine', 420 + i * 160, t + 0.12 + i * 0.07, 0.08, 900 + i * 150); });
 
 // ── continuous wind and runner hiss, driven every frame
 interface Loop { ctx: AudioContext; src: AudioBufferSourceNode; wind: GainNode; wf: BiquadFilterNode; glide: GainNode; gf: BiquadFilterNode }
@@ -78,13 +78,14 @@ audio.registerSfx('ski.air', (ctx, out) => {
 });
 function stopLoop(): void { if (!loop) return; try { loop.src.stop(); loop.wind.disconnect(); loop.glide.disconnect(); } catch { /* context replaced */ } loop = null; }
 
+let clock = 0;
 export const sound = {
-  start(route: RouteId) { st.route = route; st.i = 0; st.lvl = 0; want = true; },
+  start(g: RegionId) { st.route = TUNE_OF[g]; st.i = 0; st.lvl = 0; st.sour = 0; clock = 0.6; want = true; },
   stop() { want = false; stopLoop(); },
-  /** one push = one beat. sour 0 = in tune … 1 = comically off */
-  beat(T: number, flow: number, sour = 0, short = false, volume = 0.8) {
-    if (!store.get().settings.music || audio.musicYielded) return;
-    st.T = T; st.lvl = flow; st.sour = sour; st.short = short; st.beat = TUNES[st.route][st.i % TUNES[st.route].length]; st.i++; audio.play('ski.beat', { volume });
+  /** keeps the tune going; flow 0…1 = how many voices play */
+  tune(dt: number, flow: number, pace: number, volume = 0.55) {
+    st.lvl += (flow - st.lvl) * Math.min(1, dt * 1.5); clock -= dt; if (clock > 0) return; st.T = 0.56 - Math.min(0.12, pace * 0.012); clock += st.T; if (clock < -1) clock = st.T;
+    if (!store.get().settings.music || audio.musicYielded) return; const L = TUNES[st.route]; st.beat = L[st.i++ % L.length]; audio.play('ski.beat', { volume });
   },
   air(speed: number, ground: boolean, gust = 0) {
     if (!want) return;

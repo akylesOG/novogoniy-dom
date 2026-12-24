@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { blob, canvas, mix, rgba, rng, snowLoad, taper as taper0 } from '../../forest';
-import type { Baker } from './art';
+import type { Art as Baker } from './art';
 
 /** kit's tapered stroke through a smoothed line */
 function taper(c: CanvasRenderingContext2D, p: number[], a: number, b: number): void {
@@ -76,4 +76,30 @@ export class Flock {
   }
   step(dt: number, v: number): void { this.t += dt; for (const b of this.birds) { b.vy += 50 * dt; b.im.x += (b.vx + v * 0.55) * dt; b.im.y += b.vy * dt + Math.sin(this.t * 6 + b.ph) * 1.4; b.im.scaleY = 0.62 * (0.8 + 0.34 * Math.sin(this.t * 34 + b.ph)); b.im.rotation = -0.2 + Math.sin(this.t * 5 + b.ph) * 0.12; } if (this.t > 5) this.destroy(); }
   destroy(): void { this.birds.forEach((b) => b.im.destroy()); this.birds = []; this.alive = false; }
+}
+
+/** What crosses the sky or the trail once in a long while. `step` returns false when it is over. */
+export type Wonder = 'hare' | 'finch' | 'fox' | 'elk' | 'owl' | 'comet' | 'aurora' | 'moroz';
+export class Sight {
+  t = 0; private beast?: Beast; private flock?: Flock; private im: Phaser.GameObjects.Image[] = []; private box?: Phaser.GameObjects.Container;
+  constructor(private scene: Phaser.Scene, b: Baker, readonly kind: Wonder, readonly side: number, w: number, private hor: number) {
+    const P = b.P, add = scene.add;
+    if (kind === 'hare' || kind === 'fox' || kind === 'elk') this.beast = new Beast(scene, b, kind, 1);
+    else if (kind === 'finch') { this.box = add.container(0, 0).setBlendMode(Phaser.BlendModes.NORMAL).setDepth(0.5); this.flock = new Flock(scene, b, this.box, side > 0 ? w * 0.72 : w * 0.24, hor + 150); }
+    else if (kind === 'aurora') this.im = [0, 1].map((i) => add.image(w * (0.36 + i * 0.36), hor - 250 - i * 60, 'ski.aurora').setDisplaySize(w * 1.15, 300).setAlpha(0).setBlendMode(Phaser.BlendModes.ADD).setDepth(-9.5e5));
+    else if (kind === 'comet') this.im = [add.image(0, 0, 'spark').setScale(1.5).setDepth(-9.5e5).setBlendMode(Phaser.BlendModes.ADD), ...Array.from({ length: 14 }, (_, i) => add.image(0, 0, 'glow').setScale(0.3 - i * 0.017).setTint(i < 5 ? 0xfff2cc : 0x9fdcff).setBlendMode(Phaser.BlendModes.ADD).setDepth(-9.5e5))];
+    else if (kind === 'owl') { if (!scene.textures.exists('ski.owlb')) { const [cv, c] = canvas(120, 90); c.fillStyle = rgba(mix(0x8a7a72, P.snowDeep, 0.15)); blob(c, 60, 50, 22, 28); c.fillStyle = rgba(mix(0xefe4d6, P.snowDeep, 0.1)); blob(c, 60, 32, 24, 19); c.fillStyle = '#f6b53a'; blob(c, 51, 30, 7, 7); blob(c, 69, 30, 7, 7); c.fillStyle = '#15101c'; blob(c, 51, 30, 4, 4); blob(c, 69, 30, 4, 4); b.put('owlb', cv); const [wv, q] = canvas(150, 80); q.fillStyle = rgba(mix(0x6a5a56, P.snowDeep, 0.2)); q.beginPath(); q.moveTo(4, 40); q.quadraticCurveTo(60, -6, 146, 14); for (let i = 0; i < 6; i++) q.lineTo(142 - i * 21, 34 + (i % 2) * 14 + i * 5); q.lineTo(8, 58); q.fill(); q.fillStyle = rgba(0xefe4d6, 0.35); for (let i = 0; i < 5; i++) taper(q, [30 + i * 20, 30 - i * 2, 40 + i * 21, 50 + i], 4, 1); b.put('owlw', wv); } this.im = [add.image(0, 0, 'ski.owlw').setOrigin(0.03, 0.55), add.image(0, 0, 'ski.owlw').setOrigin(0.03, 0.55), add.image(0, 0, 'ski.owlb')].map((i) => i.setDepth(0.6)); }
+    else if (kind === 'moroz') { if (!scene.textures.exists('ski.sleigh')) { const [cv, c] = canvas(460, 130); c.lineCap = 'round'; c.fillStyle = rgba(mix(P.ink, P.sky[0], 0.25)); c.strokeStyle = c.fillStyle; const horse = (x: number, y: number) => { taper(c, [x, y, x + 34, y - 2, x + 62, y - 4], 24, 20); taper(c, [x + 58, y - 6, x + 76, y - 30, x + 82, y - 34], 15, 9); taper(c, [x + 80, y - 35, x + 98, y - 28], 11, 6); taper(c, [x - 2, y - 4, x - 24, y + 4, x - 32, y + 16], 9, 2); for (const [a, q, e] of [[4, 26, -20], [12, 28, 6], [52, 24, 26], [60, 16, 40]]) taper(c, [x + a, y + 4, x + a + e * 0.5, y + 4 + q * 0.6, x + a + e, y + 4 + q], 7, 3); }; horse(190, 78); horse(262, 66); horse(334, 54); c.lineWidth = 2; c.beginPath(); c.moveTo(130, 74); c.quadraticCurveTo(260, 40, 400, 26); c.stroke(); c.beginPath(); c.moveTo(20, 60); c.quadraticCurveTo(26, 104, 60, 102); c.lineTo(126, 98); c.quadraticCurveTo(150, 88, 142, 66); c.quadraticCurveTo(130, 82, 96, 80); c.quadraticCurveTo(44, 82, 36, 46); c.fill(); c.lineWidth = 5; c.beginPath(); c.moveTo(36, 116); c.lineTo(136, 112); c.quadraticCurveTo(162, 108, 160, 90); c.stroke(); blob(c, 88, 56, 22, 28); blob(c, 92, 24, 13, 14); taper(c, [82, 18, 96, 6, 104, 18], 16, 18); blob(c, 50, 54, 20, 20); c.fillStyle = 'rgba(255,214,130,0.95)'; blob(c, 148, 70, 5, 6); b.put('sleigh', cv); } this.im = [add.image(0, 0, 'ski.sleigh').setScale(0.62).setDepth(-9.4e5), add.image(0, 0, 'glow').setTint(0xffc870).setBlendMode(Phaser.BlendModes.ADD).setScale(0.6).setDepth(-9.39e5)]; }
+  }
+  /** `at(ahead, x, up)` projects a point some metres in front of the skier */
+  step(dt: number, v: number, at: (ahead: number, x: number, up?: number) => { x: number; y: number; k: number }, s0: number, w: number): boolean {
+    const t = (this.t += dt), im = this.im;
+    if (this.beast) { const q = this.kind, T = q === 'elk' ? 4.6 : 3.4, u = t / T, z = 13 - u * 4, x = -this.side * (8.5 - u * 17), p = at(z, x), m = q === 'elk' ? 2.7 / 330 : q === 'fox' ? 1.7 / 150 : 1.25 / 100; this.beast.step(dt, 380); this.beast.root.setPosition(p.x, p.y).setScale(p.k * m * this.side, p.k * m).setDepth(-(s0 + z)); void v; return u < 1 || this.end(); }
+    if (this.flock) { if (this.flock.alive) this.flock.step(dt, 60 * this.side); return t < 4 || this.end(); }
+    if (this.kind === 'aurora') { im.forEach((i, k) => { i.setAlpha(Math.min(1, t / 4) * (0.6 + Math.sin(t * 0.7 + k) * 0.16)); i.x += Math.sin(t * 0.4 + k * 2) * 6 * dt; }); return true; }
+    if (this.kind === 'comet') { const u = t / 5, f = (q: number) => [w * (0.96 - q * 0.86), this.hor * (0.24 + q * q * 0.34)] as const; im.forEach((i, k) => { const [x, y] = f(Math.max(0, u - k * 0.011)); i.setPosition(x, y).setAlpha(Math.sin(Math.PI * Math.min(1, u)) * (1 - k * 0.06)); }); im[0].rotation = t * 2; return u < 1 || this.end(); }
+    if (this.kind === 'owl') { const u = t / 7, p = at(3.2 + Math.sin(t) * 0.8 + Math.max(0, u - 0.8) * 40, this.side * (2.6 - Math.sin(t * 0.8) * 1.2), 2.6 + Math.sin(t * 1.7) * 0.3 + Math.max(0, u - 0.8) * 18), k = (p.k * 0.9) / 100, fl = Math.sin(t * 9); im[2].setPosition(p.x, p.y + fl * 5).setScale(k); im[0].setPosition(p.x + 12 * k, p.y).setScale(k, k * (0.7 - fl * 0.3)).setRotation(-fl * 0.5); im[1].setPosition(p.x - 12 * k, p.y).setScale(-k, k * (0.7 - fl * 0.3)).setRotation(fl * 0.5); return u < 1 || this.end(); }
+    const u = t / 9, x = -160 + (w + 320) * u, y = this.hor * (0.42 - Math.sin(u * Math.PI) * 0.16) + Math.sin(t * 3) * 4; im[0].setPosition(x, y).setRotation(-Math.cos(u * Math.PI) * 0.14); im[1].setPosition(x + 36, y + 2).setAlpha(0.7 + Math.sin(t * 8) * 0.15); return u < 1 || this.end();
+  }
+  private end(): boolean { this.im.forEach((i) => i.destroy()); this.im = []; this.beast?.root.destroy(); this.box?.destroy(); void this.scene; return false; }
 }

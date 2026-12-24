@@ -1,0 +1,36 @@
+import Phaser from 'phaser';
+import type { PlayOpts } from '../../core/audio';
+import { FOCAL, FONT_TITLE, FONT_UI, H, W, hex } from '../../core/style';
+import { glassPanel } from '../../forest';
+import type { Art } from './art';
+import { CHAPTERS, starsOf, trustLevel, type MailSave, type RegionId } from './data';
+import type { Result } from './ride';
+
+type TT = (k: string, v?: Record<string, string | number>) => string;
+export type Sfx = (n: string, o?: PlayOpts) => void;
+interface Info { fresh: boolean; rec: boolean; trust0: number; save: MailSave; opened?: RegionId }
+export const words = (s: Phaser.Scene, x: number, y: number, t: string, z: number, o: { col?: number; wrap?: number; title?: boolean; left?: boolean } = {}): Phaser.GameObjects.Text => s.add.text(x, y, t, { fontFamily: o.title ? FONT_TITLE : FONT_UI, fontSize: `${z}px`, fontStyle: o.title ? 'normal' : 'bold', color: hex(o.col ?? 0xfff4e2), align: o.left ? 'left' : 'center', wordWrap: { width: o.wrap ?? 560 }, lineSpacing: 2, padding: { x: 6, y: 4 } }).setOrigin(o.left ? 0 : 0.5, 0.5);
+export function button(s: Phaser.Scene, x: number, y: number, w: number, t: string, col: number, fn: () => void, h = 88, z = 32): Phaser.GameObjects.Container {
+  const g = s.add.graphics().fillStyle(0x0a1230, 0.35).fillRoundedRect(-w / 2, -h / 2 + 5, w, h, h / 2).fillStyle(col, 1).fillRoundedRect(-w / 2, -h / 2, w, h, h / 2).fillStyle(0xffffff, 0.16).fillRoundedRect(-w / 2 + 10, -h / 2 + 5, w - 20, h * 0.4, h * 0.2), c = s.add.container(x, y, [g, words(s, 0, 0, t, z, { wrap: w - 20 })]).setSize(w, Math.max(h, 88)).setInteractive({ useHandCursor: true }).setBlendMode(Phaser.BlendModes.NORMAL);
+  c.on('pointerdown', () => c.setScale(0.95)).on('pointerout', () => c.setScale(1)).on('pointerup', () => { c.setScale(1); fn(); }); return c;
+}
+/** the sheet of paper a reply is written on, with a stamp of who sent it */
+export function letterSheet(s: Phaser.Scene, art: Art, x: number, y: number, w: number, h: number, who: string, name: string, body: string): Phaser.GameObjects.Container {
+  const g = s.add.graphics(); g.fillStyle(0x0a1230, 0.3).fillRoundedRect(-w / 2 + 4, -h / 2 + 8, w, h, 10).fillStyle(0xfdf3de, 1).fillRoundedRect(-w / 2, -h / 2, w, h, 10); for (let q = -w / 2 + 6, i = 0; q < w / 2 - 20; q += 24, i++) g.fillStyle(i % 2 ? 0x4f86c6 : 0xd8434e, 0.85).fillRect(q, -h / 2 + 6, 15, 6).fillRect(q, h / 2 - 12, 15, 6);
+  const sx = w / 2 - 66, sy = -h / 2 + 76; g.fillStyle(0xffffff, 1).fillRect(sx - 42, sy - 50, 84, 100).lineStyle(2, 0xd9b98a, 1).strokeRect(sx - 36, sy - 44, 72, 88).fillStyle(0xcfe2f6, 1).fillRect(sx - 34, sy - 42, 68, 84); const kids: Phaser.GameObjects.GameObject[] = [g], k = who === 'silent' ? 'mailbox' : `who.${who}`;
+  if (art.has(k)) { const im = s.add.image(sx, sy, art.key(k)), f = im.frame, hh = f.height * (art.props[`${k}.arm`] ? 0.55 : 0.95); im.setCrop(0, 0, f.width, hh).setOrigin(0.5, hh / 2 / f.height).setScale(Math.min(80 / hh, 66 / f.width)); kids.push(im); }
+  const m = s.add.graphics().lineStyle(3, 0x3d5a9a, 0.5).strokeCircle(sx - 40, sy + 30, 27).strokeCircle(sx - 40, sy + 30, 19); kids.push(m); const nm = words(s, -w / 2 + 26, -h / 2 + 44, name, 38, { title: true, col: 0x9c2f3a, left: true }), tx = words(s, -w / 2 + 28, -h / 2 + 76, body, 26, { col: 0x3a3150, left: true, wrap: w - 170 }).setOrigin(0, 0); kids.push(nm, tx); if (tx.height > h - 100) tx.setScale(Math.min(1, (h - 96) / tx.height)); return s.add.container(x, y, kids).setBlendMode(Phaser.BlendModes.NORMAL);
+}
+
+export function showResult(s: Phaser.Scene, art: Art, tt: TT, r: Result, i: Info, act: { again(): void; map(): void }, sfx: Sfx): Record<string, [number, number]> {
+  const night = !!r.o.endless, st = starsOf(r.q), hh = night ? 620 : Math.min(860, H - 200), cy = H / 2 + (H < 1300 ? 34 : 10), top = -hh / 2, ny = r.o.region === 'ridge' && r.o.n === 2 && !night, box = s.add.container(W / 2, cy + 60).setDepth(2100).setAlpha(0).setBlendMode(Phaser.BlendModes.NORMAL), add = <T extends Phaser.GameObjects.GameObject>(o: T): T => { box.add(o); return o; };
+  add(s.add.rectangle(0, 0, W * 2, H * 2, 0x0a1230, 0.38).setInteractive()); add(glassPanel(s, art.P, 0, 0, 660, hh)); add(words(s, 0, top + 50, tt(ny ? 'res.ny' : night ? 'res.night' : 'res.done'), 54, { title: true }));
+  for (let k = 0; k < 3; k++) { const im = add(s.add.image(-92 + k * 92, top + 124, 'star').setScale(0.01).setTint(k < st ? FOCAL.gold : 0x46527a)); s.tweens.add({ targets: im, scale: k === 1 ? 1.2 : 1.02, duration: 380, delay: 420 + k * 190, ease: 'Back.easeOut', onStart: () => { if (k < st) sfx('star', { pitch: 1 + k * 0.12 }); } }); }
+  let y = top + 184; const cell = (x: number, k: string, v: string, hot = false) => { add(words(s, x, y + 4, tt(k), 22, { col: 0xb9cdf4 })); add(words(s, x, y + 38, v, 34, { col: hot ? 0xffd27a : 0xfff4e2 })); };
+  if (night) { add(words(s, 0, y + 24, tt('res.night.d', { n: r.hit }), 38)); add(words(s, 0, y + 72, i.rec ? tt('res.record') : tt('best', { n: i.save.night }), 28, { col: i.rec ? 0xffd27a : 0xb9cdf4 })); y += 104; cell(-110, 'res.cones', `+${r.cones}`); cell(110, 'res.falls', String(r.falls)); } else { cell(-200, 'res.mail', `${r.hit}/${r.stops}`, r.hit === r.stops); cell(0, 'res.cones', `+${r.cones}`); cell(200, 'res.falls', String(r.falls), !r.falls); }
+  y += 84; const t1 = trustLevel(i.save.trust), k0 = Math.max(0, i.save.trust - r.trust) / 100, k1 = i.save.trust / 100; add(words(s, 0, y + 6, t1 > i.trust0 ? `${tt('res.up')}  ${tt(`tr.${t1}`)}` : tt('res.trust'), 24, { col: t1 > i.trust0 ? 0xffd27a : 0xdbe8ff })); const g = add(s.add.graphics()), bw = 520, yb = y; const draw = (k: number) => g.clear().fillStyle(0x0a1230, 0.6).fillRoundedRect(-bw / 2, yb + 28, bw, 18, 9).fillStyle(0xf28c4e, 1).fillRoundedRect(-bw / 2 + 2, yb + 30, Math.max(14, (bw - 4) * k), 14, 7); draw(k0); s.tweens.addCounter({ from: 0, to: 1, duration: 900, delay: 700, ease: 'Cubic.easeOut', onUpdate: (w) => draw(k0 + (k1 - k0) * (w.getValue() ?? 0)) }); y += 66;
+  if (!night) { const last = r.o, who = WHO(last), lh = Math.min(290, hh / 2 - 120 - (y + 10) + 0), sheet = add(letterSheet(s, art, 0, y + 14 + lh / 2, 600, lh, who, tt(`w.${who}`), tt(`re.${last.region}.${last.n}`))); sheet.setScale(0.7).setAlpha(0).setAngle(-9); s.tweens.add({ targets: sheet, scale: 1, alpha: 1, angle: -1.2, duration: 460, delay: 980, ease: 'Back.easeOut', onStart: () => sfx('whoosh', { volume: 0.4 }) }); y += lh; if (i.opened || r.stamps.length) add(words(s, 0, hh / 2 - 122, i.opened ? tt('res.open', { r: tt(`r.${i.opened}`) }) : `${tt('stamp')} ${r.stamps.map((q) => tt(`wd.${q}`)).join(', ')}`, 24, { col: 0xffd27a, wrap: 600 })); }
+  add(button(s, -152, hh / 2 - 62, 280, tt('again'), 0x35568f, () => { sfx('tap'); act.again(); })); add(button(s, 152, hh / 2 - 62, 280, tt('map'), 0xd9622f, () => { sfx('tap'); act.map(); }));
+  s.tweens.add({ targets: box, alpha: 1, y: cy, duration: 420, ease: 'Back.easeOut' }); sfx('success', { volume: 0.6 }); return { again: [W / 2 - 152, cy + hh / 2 - 62], map: [W / 2 + 152, cy + hh / 2 - 62] };
+}
+export const WHO = (o: { region: RegionId; n: number }): string => { const l = CHAPTERS[o.region][o.n].stops; return l[l.length - 1].who; };
