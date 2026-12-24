@@ -233,6 +233,8 @@ export default class IceTreasureScene extends ChoreScene {
     this.mode = 'walk'; this.press = false; this.hud(true); this.lockT = this.time.now + 150;
     const next = this.spots.find((s) => s.seen && !s.dug);
     this.setHint(next ? this.tt('hollowHint') : this.tt('move'));
+    // a finger already held down (it was sliding, digging…) simply carries on walking
+    this.time.delayedCall(160, () => { const p = this.input.activePointer; if (this.mode === 'walk' && !this.press && p.isDown) { this.press = true; this.follow = false; this.pAt = this.time.now; this.pFrames = 0; this.p0 = { x: p.x, y: p.y }; this.pt = { x: p.x, y: p.y }; } });
   }
 
   // ── walking ──────────────────────────────────────────────────────────────────────────────────

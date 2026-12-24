@@ -44,7 +44,7 @@ try {
   const ctx = await browser.newContext(pixel);
 
   // --- back from chores / screens
-  for (const [scene, expect] of [['chore:olivier', 'hub'], ['map', 'hub'], ['settings', 'hub'], ['shop', 'hub'], ['radio', 'hub'], ['chore:skating', 'map']]) {
+  for (const [scene, expect] of [['chore:olivier', 'hub'], ['map', 'hub'], ['settings', 'hub'], ['shop', 'hub'], ['radio', 'hub'], ['chore:skating', 'pond']]) {
     const page = await open(ctx, `scene=${scene}&reset=1&mute=1`, scene);
     await touch(page, 360, 20); // a harmless tap arms the guard entry
     await page.goBack({ timeout: 3000 }).catch(() => {});

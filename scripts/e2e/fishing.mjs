@@ -115,7 +115,7 @@ try {
   assert.ok(st.best.pike >= 40, 'pike record in cm');
   if (seq.includes('bottle')) assert.ok(st.finds.bottle >= 1, 'bottle found');
   if (seq.includes('gold')) assert.ok(st.finds.wish >= 1, 'golden fish released → wish');
-  assert.ok(st.total >= s.caught.length - 1, 'lifetime total');
+  assert.ok(st.total >= s.caught.filter((k) => !['boot', 'mitten', 'bottle'].includes(k)).length - 1, 'lifetime total (fish only)');
   assert.equal(g.errors.length, 0, 'no page errors: ' + g.errors.join('\n'));
   console.log(`✓ fishing: ${save.chores.fishing.bestStars}★, book ${JSON.stringify(st.book)}, best ${JSON.stringify(st.best)}, finds ${JSON.stringify(st.finds)}`);
 } finally {

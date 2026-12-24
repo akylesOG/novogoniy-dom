@@ -10,6 +10,7 @@ import './audio';
 import { wireBackButton } from './core/back';
 import { debug } from './core/debug';
 import { isPhone } from './core/device';
+import './core/fastCanvas';
 import './core/install'; // catch Android's beforeinstallprompt as early as possible
 import { registerStrings, t } from './core/i18n';
 import { installQuality } from './core/quality';
