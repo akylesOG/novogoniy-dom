@@ -22,6 +22,7 @@
 import Phaser from 'phaser';
 import type { DayPhase } from './clock';
 import { phase as clockPhase } from './clock';
+import { quality } from './quality';
 import { H, W, lerpColor } from './style';
 
 export type Ctx = CanvasRenderingContext2D;
@@ -403,16 +404,16 @@ export function applyCinematicLook(scene: Phaser.Scene, o: LookOpts = {}): { gra
   const ph = o.phase ?? clockPhase();
   const G = GRADE[ph];
   const cam = scene.cameras.main;
-  const f = (cam as unknown as { filters?: { external?: Phaser.GameObjects.Components.FilterList } }).filters?.external;
-  if (f) {
-    try {
-      if (o.grade !== false) f.addColorMatrix().colorMatrix.set(gradeMatrix(G));
-    } catch (e) { console.warn('[look] filters unavailable', e); }
+  const list = (cam as unknown as { filters?: { external?: Phaser.GameObjects.Components.FilterList } }).filters?.external;
+  let grade: Phaser.Filters.ColorMatrix | undefined;
+  if (list && o.grade !== false) {
+    try { grade = list.addColorMatrix(); grade.colorMatrix.set(gradeMatrix(G)); } catch (e) { console.warn('[look] filters unavailable', e); }
   }
   ensureLookTextures(scene);
   const v = o.vignette ?? 1;
+  let vig: Phaser.GameObjects.Image | undefined;
   if (v > 0) {
-    scene.add.image(0, 0, LOOK_TEX.vignette).setOrigin(0).setDisplaySize(W, H).setScrollFactor(0)
+    vig = scene.add.image(0, 0, LOOK_TEX.vignette).setOrigin(0).setDisplaySize(W, H).setScrollFactor(0)
       .setTint(G.vigColor).setAlpha(Math.min(1, G.vig * v * 1.5)).setDepth(GRAIN_DEPTH - 1);
   }
   const a = o.grain ?? 0.26;
@@ -421,6 +422,8 @@ export function applyCinematicLook(scene: Phaser.Scene, o: LookOpts = {}): { gra
     grain = scene.add.tileSprite(0, 0, W, H, LOOK_TEX.grain).setOrigin(0).setScrollFactor(0)
       .setBlendMode(Phaser.BlendModes.MULTIPLY).setAlpha(a).setDepth(GRAIN_DEPTH);
   }
+  // each of these touches every pixel on the screen every frame: the first things to go on a weak phone
+  quality.bind(scene, (l) => { grade?.setActive(l === 0); grain?.setVisible(l === 0); vig?.setVisible(l < 2); });
   return { grain };
 }
 
@@ -478,5 +481,6 @@ export function addSnowStreaks(scene: Phaser.Scene, o: { depth?: number; density
     tint: o.tint ?? 0xe4efff,
   }).setDepth(o.depth ?? 1800);
   e.fastForward(1600, 50);
+  quality.bind(scene, (l) => e.setVisible(l < 2));
   return e;
 }

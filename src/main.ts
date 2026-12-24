@@ -9,9 +9,10 @@ import '@fontsource/marck-script/400.css';
 import './audio';
 import { wireBackButton } from './core/back';
 import { debug } from './core/debug';
-import { isPhone, lowEnd } from './core/device';
+import { isPhone } from './core/device';
 import './core/install'; // catch Android's beforeinstallprompt as early as possible
 import { registerStrings, t } from './core/i18n';
+import { installQuality } from './core/quality';
 import { chores, choreKey } from './core/registry';
 import { H, W } from './core/style';
 import { registerPWA } from './pwa';
@@ -33,9 +34,9 @@ const game = new Phaser.Game({
   // One touch pointer: no chore uses two fingers, and every drag handler tracks a single finger — a second touch
   // (a palm, a curious sibling) must not end or hijack the first finger's drag. Extra touches are ignored.
   input: { activePointers: 1 },
-  // antialiasGL = WebGL multisampling: off on weaker Android phones (fill-rate); iPhones keep it. The backing store is
-  // 720 × H on every device (≈1.8 device px per CSS px on an iPhone), which already caps the pixel count.
-  render: { antialias: true, antialiasGL: !lowEnd, roundPixels: false },
+  // antialiasGL = WebGL multisampling: off. Scenes with the camera colour filter are drawn off-screen first, where it
+  // does nothing but cost time. The canvas is 720 × H at most; core/quality.ts lowers it further on weak phones.
+  render: { antialias: true, antialiasGL: false, roundPixels: false },
   fps: { target: 60 },
   // All sound goes through src/core/audio.ts. Phaser's own sound manager would open a second AudioContext and
   // unlock it on every first touch (iOS caps contexts; Android keeps an idle audio stream awake) → off.
@@ -47,6 +48,7 @@ const game = new Phaser.Game({
 // The CSS pulse in index.html covers the bundle download; Boot draws the same dot once the canvas exists.
 game.events.once(Phaser.Core.Events.READY, () => {
   document.getElementById('boot-dot')?.remove();
+  installQuality(game);
   sceneHygieneOnExit(game);
 });
 

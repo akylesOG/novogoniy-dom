@@ -3,6 +3,7 @@ import { audio } from '../core/audio';
 import { debug, markSceneReady } from '../core/debug';
 import { lang, t } from '../core/i18n';
 import { uiRows } from '../core/layout';
+import { quality } from '../core/quality';
 import { store } from '../core/save';
 import { FOCAL, W, H } from '../core/style';
 import { fadeIn, fadeTo, label, pill, title } from '../core/ui';
@@ -25,7 +26,7 @@ export default class Settings extends Phaser.Scene {
 
     const onOff = (b: boolean) => t(b ? 'on' : 'off');
     const y0 = H / 2 - 230;
-    const gap = 112;
+    const gap = 98;
 
     const langBtn = pill(this, W / 2, y0, `${t('settings.lang')}: ${lang() === 'ru' ? 'Русский' : 'English'}`, () => {
       if (leaving()) return; // a fast double tap would flip the language straight back
@@ -45,15 +46,21 @@ export default class Settings extends Phaser.Scene {
       sfxBtn.setLabel(`${t('settings.sfx')}: ${onOff(store.get().settings.sfx)}`);
     }, { width: 500 });
 
-    const status = label(this, W / 2, y0 + gap * 4.72, data?.status ? t(data.status) : '', 26, FOCAL.gold);
+    const picLabel = () => `${t('settings.picture')}: ${t(`settings.picture.${quality.mode}`)}`;
+    const picBtn = pill(this, W / 2, y0 + gap * 3, picLabel(), () => {
+      quality.setMode(quality.mode === 'auto' ? 'high' : quality.mode === 'high' ? 'low' : 'auto');
+      picBtn.setLabel(picLabel());
+    }, { width: 500 });
 
-    pill(this, W / 2, y0 + gap * 3, t('settings.export'), () => {
+    const status = label(this, W / 2, y0 + gap * 5.75, data?.status ? t(data.status) : '', 26, FOCAL.gold);
+
+    pill(this, W / 2, y0 + gap * 4, t('settings.export'), () => {
       const code = store.exportCode();
       const ok = () => status.setText(t('settings.exportHint'));
       navigator.clipboard?.writeText(code).then(ok, () => window.prompt(t('settings.exportHint'), code));
     }, { width: 500 });
 
-    pill(this, W / 2, y0 + gap * 4, t('settings.import'), () => {
+    pill(this, W / 2, y0 + gap * 5, t('settings.import'), () => {
       const code = window.prompt(t('settings.importPrompt'));
       if (!code) return;
       if (!store.importCode(code)) { status.setText(t('settings.importFail')); return; }
@@ -62,7 +69,7 @@ export default class Settings extends Phaser.Scene {
       fadeTo(this, 'settings', { status: 'settings.importOk' });
     }, { width: 500 });
 
-    pill(this, W / 2, y0 + gap * 5.6, t('settings.reset'), () => {
+    pill(this, W / 2, y0 + gap * 6.55, t('settings.reset'), () => {
       if (leaving()) return;
       if (window.confirm(t('settings.reset') + '?')) { store.reset(); applyAudio(); fadeTo(this, 'start'); }
     }, { width: 360, fill: FOCAL.ornamentRed, alpha: 0.6, fontSize: 26 });

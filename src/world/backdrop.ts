@@ -44,6 +44,7 @@ const PHASE_CHECK_MS = 30_000;
 const FADE_MS = 3000;
 
 interface Tinted { obj: Phaser.GameObjects.Image; layer: number; mul?: number }
+let starSheets = 0;
 interface Star { img: Phaser.GameObjects.Image; base: number; tw: number; ph: number }
 
 export class WorldBackdrop {
@@ -59,6 +60,8 @@ export class WorldBackdrop {
   private skyA?: Phaser.GameObjects.Image;   // current
   private skyB?: Phaser.GameObjects.Image;   // incoming (cross-fade)
   private stars: Star[] = [];
+  /** all stars that don't twinkle, painted into one picture */
+  private stillStars?: Phaser.GameObjects.Image;
   private moon?: Phaser.GameObjects.Image;
   private moonHalo?: Phaser.GameObjects.Image;
   private moonHalo2?: Phaser.GameObjects.Image;
@@ -75,6 +78,7 @@ export class WorldBackdrop {
   private haze?: Phaser.GameObjects.Image;
   private skyF = 0.6;
   private starsDirty = true;
+  private starSheet = '';
   private wp: WeatherParams;
   private weatherNow: Weather;
   private weatherCheck = 0;
@@ -133,15 +137,23 @@ export class WorldBackdrop {
 
     const r = rng(4242);
     const maxY = skyBottomY - 20;
+    const key = `world.stars.${++starSheets}`;
+    const sheet = s.textures.createCanvas(key, W, Math.max(1, Math.ceil(maxY + 12)))!, ctx = sheet.getContext();
     for (let i = 0; i < 300; i++) {
       const y = Math.pow(r(), 1.35) * maxY;
       const x = r() * W;
       const bright = r() < 0.05;
-      const img = this.add(s.add.image(x, y, bright ? 'spark' : 'dot').setDepth(D.stars)
-        .setScale(bright ? 0.17 + r() * 0.14 : 0.03 + r() * 0.06));
+      const scale = bright ? 0.17 + r() * 0.14 : 0.03 + r() * 0.06;
       const horizonFade = 1 - 0.75 * Math.pow(y / maxY, 1.5);
-      this.stars.push({ img, base: (bright ? 0.95 : 0.35 + r() * 0.6) * horizonFade, tw: r() < 0.45 ? 0.0008 + r() * 0.002 : 0, ph: r() * 6.28 });
+      const base = (bright ? 0.95 : 0.35 + r() * 0.6) * horizonFade, tw = r() < 0.45 ? 0.0008 + r() * 0.002 : 0, ph = r() * 6.28;
+      const tex = bright ? 'spark' : 'dot';
+      if (tw) { this.stars.push({ img: this.add(s.add.image(x, y, tex).setDepth(D.stars).setScale(scale)), base, tw, ph }); continue; }
+      const src = s.textures.get(tex).getSourceImage() as HTMLCanvasElement, w = src.width * scale, h = src.height * scale;
+      ctx.globalAlpha = base; ctx.drawImage(src, x - w / 2, y - h / 2, w, h);
     }
+    sheet.refresh();
+    this.stillStars = this.add(s.add.image(0, 0, key).setOrigin(0).setDepth(D.stars));
+    this.starSheet = key;
 
     const mx = W * (this.opts.moon?.x ?? 0.72), my = H * (this.opts.moon?.y ?? 0.2);
     // big soft moon: wide cool halo + tight warm halo + disc
@@ -309,10 +321,10 @@ export class WorldBackdrop {
 
     const dirty = this.starsDirty || this.fadeT < 1;
     this.starsDirty = false;
-    for (const s of this.stars) {
-      if (!s.tw && !dirty) continue;
-      const tw = s.tw ? 0.55 + 0.45 * Math.sin(time * s.tw + s.ph) : 1;
-      const a = s.base * tw * this.look.stars * (1 - this.wp.haze * 2);
+    const shine = this.look.stars * (1 - this.wp.haze * 2);
+    if (dirty || this.wp.haze > 0) this.stillStars?.setAlpha(Math.max(0, shine)).setVisible(shine > 0.01);
+    if (shine > 0.01 || dirty) for (const s of this.stars) {
+      const a = s.base * (0.55 + 0.45 * Math.sin(time * s.tw + s.ph)) * shine;
       s.img.setAlpha(a).setVisible(a > 0.01);
     }
     this.aurora?.update(time);
@@ -339,6 +351,7 @@ export class WorldBackdrop {
     this.snow?.destroy();
     this.aurora?.destroy();
     this.objs.forEach((o) => o.destroy());
+    if (this.starSheet) this.scene.sys.game?.textures?.remove(this.starSheet);
     this.objs = [];
     this.stars = [];
     this.tinted = [];

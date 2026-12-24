@@ -129,3 +129,18 @@ Same session, SwiftShader, relative numbers only (avg frame ms):
 Cold load (Slow 4G): iPhone ×4 → Start 5.9 s / Hub 6.5 s; Pixel 7 ×6 → Start 6.7 s / Hub 7.5 s. Backing store stays 720 × H on
 every device (Pixel 7: 720×1466 for 412×839 CSS ≈ 1.75 px/CSS px; iPhone unchanged at ≈ 1.83) — no further resolution cap.
 Also: Phaser's own sound manager is disabled (`audio.noAudio`) — the game never used it, but it opened a second AudioContext.
+
+## Picture quality on weak phones (2026-12-24, `src/core/quality.ts`)
+
+GPU time per frame on a desktop Radeon 610M (timer queries, best of 3; compare relatively), night scenes:
+
+| scene | high | mid | low |
+|---|---|---|---|
+| hub | 3.8 ms | 2.8 | 1.5 |
+| map | 5.7 | 3.3 | 1.7 |
+| forest | 2.4 | 1.4 | 0.9 |
+| chore:shovel | 4.4 | 3.1 | 1.9 |
+
+`device.lowEnd` (≤ 4 cores / ≤ 3 GB) misses most budget Androids (8 slow cores), so quality starts from the GPU name and then
+measures real fps. `?quality=0|1|2` forces a level. New full-screen effects must go through `quality.bind(scene, …)`.
+Still stars of the sky are one baked picture (they were ~160 separate images in every outdoor scene).

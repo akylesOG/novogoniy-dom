@@ -26,6 +26,6 @@ export function isPhone(): boolean {
 /**
  * Weaker Android phones (≤ 4 cores or ≤ 3 GB RAM where the browser tells us). iPhones never count: Safari hides
  * deviceMemory and the GPU is fine. Used to turn off WebGL multisampling (fill-rate) — the canvas is already
- * capped at 720 × H backing pixels on every device, so resolution itself needs no extra cap.
+ * capped at 720 × H backing pixels on every device, see core/quality.ts for the picture quality built on top.
  */
 export const lowEnd = !isIOS && ((nav?.hardwareConcurrency ?? 8) <= 4 || (nav?.deviceMemory ?? 8) <= 3);

@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { W, H } from '../core/style';
+import { quality } from '../core/quality';
 import type { WeatherParams } from './weather';
 
 /**
@@ -62,7 +63,7 @@ export class Snow {
   private applyRates(p: WeatherParams): void {
     this.emitters.forEach((e, i) => {
       const s = SPECS[i];
-      const f = s.freq / (this.density * Math.max(0.05, p[s.key]));
+      const f = s.freq / (this.density * (quality.level === 2 ? 0.5 : 1) * Math.max(0.05, p[s.key]));
       if (Math.abs(f - this.lastFreq[i]) / this.lastFreq[i] > 0.03) { e.frequency = f; this.lastFreq[i] = f; }
     });
   }
