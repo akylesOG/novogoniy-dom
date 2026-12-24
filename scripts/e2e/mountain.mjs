@@ -33,7 +33,7 @@ try {
   await g.eval(() => window.__mountain.show('cablecar')); await g.wait(100);
   for (const id of real) {
     await g.eval((i) => window.__mountain.show(i), id); await g.wait(200); const p = (await M()).pos[id]; await g.tap(p.x, p.y); await g.waitForScene('chore:' + id, T); await idle('chore:' + id);
-    await g.eval((i) => window.__game.scene.getScene('chore:' + i).exitToHub(), id); await g.waitForScene('mountain', T); await idle('mountain'); await awake(); m = await M(); assert.ok(m.pos[id].y > 100 && m.pos[id].y < m.H, 'back at ' + id); console.log('✓ chore', id, '↔ mountain');
+    for (let i = 0; i < 40 && await g.eval(() => window.__sceneReady !== 'mountain'); i++) { await g.eval((i) => { const s = window.__game.scene.getScene('chore:' + i); if (s.scene.isActive()) s.exitToHub(); }, id); await g.wait(700); } await g.waitForScene('mountain', T); /* ← does nothing while a game is still loading: press again */ await idle('mountain'); await awake(); m = await M(); assert.ok(m.pos[id].y > 100 && m.pos[id].y < m.H, 'back at ' + id); console.log('✓ chore', id, '↔ mountain');
   }
 
   assert.ok((await texKeys()).length > 15, 'lobby textures live'); await g.tap(74, 74); await g.waitForScene('map', T); await idle('map');

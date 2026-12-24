@@ -31,7 +31,7 @@ try {
   const real = await g.eval(() => Object.keys(window.__game.scene.keys).filter((k) => k.startsWith('chore:')).map((k) => k.slice(6)).filter((id) => window.__fair.spots.includes(id)));
   for (const id of real) {
     await g.eval((i) => window.__fair.show(i), id); await g.wait(200); const p = (await F()).pos[id]; await g.tap(p.x, p.y); await g.waitForScene('chore:' + id, T); await idle('chore:' + id);
-    await g.eval((i) => window.__game.scene.getScene('chore:' + i).exitToHub(), id); await g.waitForScene('fair', T); await idle('fair'); f = await F(); assert.ok(f.awake && f.pos[id].x > 0 && f.pos[id].x < 720, 'back at ' + id); console.log('✓ chore', id, '↔ fair');
+    for (let i = 0; i < 40 && await g.eval(() => window.__sceneReady !== 'fair'); i++) { await g.eval((i) => { const s = window.__game.scene.getScene('chore:' + i); if (s.scene.isActive()) s.exitToHub(); }, id); await g.wait(700); } await g.waitForScene('fair', T); /* ← does nothing while a game is still loading: press again */ await idle('fair'); f = await F(); assert.ok(f.awake && f.pos[id].x > 0 && f.pos[id].x < 720, 'back at ' + id); console.log('✓ chore', id, '↔ fair');
   }
 
   assert.ok((await texKeys()) > 20, 'lobby textures live'); await g.tap(74, 74); await g.waitForScene('map', T); await idle('map');
