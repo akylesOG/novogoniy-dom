@@ -24,7 +24,7 @@ try {
   const a0 = (await F()).at; await g.drag([[600, f.H * 0.86], [200, f.H * 0.86]]); assert.ok((await F()).at > a0 + 200, 'drag looks around'); console.log('✓ walk, drag');
 
   for (const [name, x] of [['bublik', 450], ['furnace', 60], ['petrushka', 800], ['cat', 1090], ['bell', 1850], ['tea', 2030], ['wheel', 3115], ['ded', 1385], ['sneg', 1385], ['verse', 1385], ['skate', 1385], ['fir', 1385]]) {
-    await g.eval((q) => window.__fair.show(q), x); await g.wait(120); const p = (await F()).pokes[name]; assert.ok(p.x > 0 && p.x < 720, `${name} on screen (${p.x})`); await g.tap(p.x, p.y); assert.equal(await g.eval(() => window.__fair.poked), name, `${name} answers`); await g.wait(name === 'ded' ? 700 : 60); if (name === 'ded' || name === 'verse') await g.shot('fair-2-' + name);
+    await g.eval((q) => window.__fair.show(q), x); await g.wait(450); await g.eval((q) => window.__fair.show(q), x); await g.wait(120); const p = (await F()).pokes[name]; assert.ok(p.x > 0 && p.x < 720, `${name} on screen (${p.x})`); await g.tap(p.x, p.y); assert.equal(await g.eval(() => window.__fair.poked), name, `${name} answers`); await g.wait(name === 'ded' ? 700 : 60); if (name === 'ded' || name === 'verse') await g.shot('fair-2-' + name);
   }
   await g.eval(() => window.__fair.dog()); await g.wait(900); await g.shot('fair-2-dog'); console.log('✓ bublik, furnace, Petrushka, cat, bell, tea, wheel, Ded Moroz, Snegurochka, verse, skaters, fir, dog');
 
