@@ -28,3 +28,21 @@ export abstract class Stage {
 export const ADD = Phaser.BlendModes.ADD, NORMAL = Phaser.BlendModes.NORMAL;
 export const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 export const near = (a: number, b: number, rate: number, dt: number): number => a + (b - a) * (1 - Math.exp(-rate * dt));
+/**
+ * A ghost finger that shows a gesture instead of words: it presses at the first point, glides through the rest, lifts, and repeats.
+ * One point = a long press that breathes. Returns a function that fades it away.
+ */
+export function ghost(st: Stage, pts: [number, number][], ms = 1100): () => void {
+  const ring = st.img(pts[0][0], pts[0][1], 'glow', 1300).setDisplaySize(150, 150).setBlendMode(ADD).setAlpha(0), tip = st.img(pts[0][0], pts[0][1], 'dot', 1301).setDisplaySize(64, 64).setAlpha(0), all = [ring, tip];
+  let alive = true;
+  const glide = (i: number): void => {
+    if (!alive) return; if (i >= pts.length) { st.tween({ targets: all, alpha: 0, delay: 150, duration: 260, onComplete: () => st.after(650, loop) }); return; }
+    st.tween({ targets: all, x: pts[i][0], y: pts[i][1], duration: ms / Math.max(1, pts.length - 1), ease: 'Sine.easeInOut', onComplete: () => glide(i + 1) });
+  };
+  const loop = (): void => {
+    if (!alive) return; for (const o of all) o.setPosition(pts[0][0], pts[0][1]).setAlpha(0);
+    st.tween({ targets: all, alpha: 0.8, duration: 240, onComplete: () => { if (!alive) return; if (pts.length > 1) glide(1); else st.tween({ targets: ring, displayWidth: 220, displayHeight: 220, yoyo: true, repeat: 1, duration: ms / 2, onComplete: () => glide(1) }); } });
+  };
+  loop();
+  return () => { if (!alive) return; alive = false; st.tween({ targets: all, alpha: 0, duration: 200 }); };
+}

@@ -5,7 +5,7 @@ import { BENCH, GY, SCENE_K, T } from './art';
 import { has, moulds } from './data';
 import { emptyBody, liveBody } from './lathe';
 import { clamp, fluid, Glass, MOULDS, type Control, type MouldId } from './sim';
-import { ADD, near, NORMAL, Stage, type Host } from './stage';
+import { ADD, ghost, near, NORMAL, Stage, type Host } from './stage';
 
 export const X0 = 150;
 type Grip = 'free' | 'burner' | 'tongs' | MouldId;
@@ -16,7 +16,7 @@ type Grip = 'free' | 'burner' | 'tongs' | MouldId;
 export class Shape extends Stage {
   g = new Glass(); private body = emptyBody(); private grip: Grip | null = null; private px = 0; private py = 0; private lx = 0; private ly = 0; private vx = 0; private vy = 0; private still = 0; private tail = false; private breath = 0; private lung = 1; private swell = 0; private spinTo: number | null = null; private hold = 0;
   private bx = X0 + 80; private by = BENCH + 60; private burner: Phaser.GameObjects.Image; private flames: Phaser.GameObjects.Image[]; private halo: Phaser.GameObjects.Image; private core: Phaser.GameObjects.Image; private spill: Phaser.GameObjects.Image; private ring: Phaser.GameObjects.Image; private steel: Phaser.GameObjects.Graphics; private pipe: Phaser.GameObjects.Image; private grain: Phaser.GameObjects.TileSprite; private spark: Phaser.GameObjects.Particles.ParticleEmitter; private bits: Phaser.GameObjects.Particles.ParticleEmitter; private steam: Phaser.GameObjects.Particles.ParticleEmitter;
-  private t = 0; private sndF = 0; private sndB = 0; private sndH = 0; private sndR = 0; private mould: { id: MouldId; im: Phaser.GameObjects.Image; t: number; out: boolean } | null = null; private icons: { k: Grip; im: Phaser.GameObjects.Image; x: number; y: number; s: number }[] = []; private cut: Phaser.GameObjects.Container & { w: number }; private cutOn = false; private busy = 0; private slide = -260; private hintN = 0; private spun = 0; private taught = false; private blown = 0; private over = false; private tongsK = 0; private maxBent = 0; private said: Record<string, number> = {};
+  private t = 0; private sndF = 0; private sndB = 0; private sndH = 0; private sndR = 0; private mould: { id: MouldId; im: Phaser.GameObjects.Image; t: number; out: boolean } | null = null; private icons: { k: Grip; im: Phaser.GameObjects.Image; x: number; y: number; s: number }[] = []; private cut: Phaser.GameObjects.Container & { w: number }; private cutOn = false; private busy = 0; private slide = -260; private hintN = 0; private spun = 0; private taught = false; private blown = 0; private over = false; private tongsK = 0; private maxBent = 0; private said: Record<string, number> = {}; private idle = 0; private teach: (() => void) | null = null; private dx0 = 0; private dy0 = 0;
   constructor(h: Host) {
     super(h); const s = h.s, L = h.lathe; L.clean(); L.setBody(this.body); L.go.setRotation(-Math.PI / 2).setPosition(X0, GY).setVisible(true).setDepth(100); L.zoom = 1; L.fade = 1; L.spin = 0;
     this.img(118, GY + 6, T('fork'), 90).setOrigin(0.5, 0).setScale(1, (BENCH - GY + 26) / 240); this.pipe = this.img(X0 + 4, GY, T('pipe'), 95).setOrigin(1, 0.5);
@@ -34,7 +34,7 @@ export class Shape extends Stage {
   get flamePower(): number { return clamp((330 - (this.by - 12 - (GY + this.g.radiusAt(clamp(this.bx - X0, 0, this.g.L)) * 0.9))) / 190); }
 
   down(x: number, y: number): void {
-    if (this.over || this.busy > 0) return; this.px = this.lx = x; this.py = this.ly = y; this.vx = this.vy = 0; this.still = 0; this.hold = 0; const ic = this.icons.find((i) => Math.abs(i.x - x) < 62 && Math.abs(i.y - y) < 70);
+    if (this.over || this.busy > 0) return; this.teach?.(); this.teach = null; this.idle = 0; this.dx0 = x; this.dy0 = y; this.px = this.lx = x; this.py = this.ly = y; this.vx = this.vy = 0; this.still = 0; this.hold = 0; const ic = this.icons.find((i) => Math.abs(i.x - x) < 62 && Math.abs(i.y - y) < 70);
     if (ic) { this.grip = ic.k; this.h.snd('gl.click', 0.5); ic.im.setVisible(false); return; }
     if (this.mould && !this.mould.out && Math.abs(x - X0 - 130) < 170 && y > GY + 90 && y < GY + 200) { this.unclamp(); return; }
     if (Math.abs(x - this.bx) < 88 && y > this.by - 60 && y < this.by + 215) { this.grip = 'burner'; this.h.snd('gl.click', 0.4, 0.7); return; }
@@ -43,11 +43,14 @@ export class Shape extends Stage {
   }
   move(x: number, y: number): void { this.px = x; this.py = y; }
   up(): void {
+    if (this.grip && this.grip !== 'free' && this.grip !== 'burner' && Math.hypot(this.px - this.dx0, this.py - this.dy0) < 30) this.nudge(this.grip);
     if (this.grip && this.grip in MOULDS) { if (this.py < BENCH + 130) this.clamp(this.grip as MouldId); }
     if (this.grip && this.grip !== 'free' && this.grip !== 'burner') { const i = this.icons.find((q) => q.k === this.grip); if (i && !(this.mould && this.mould.id === this.grip)) { i.im.setVisible(true).setAlpha(0); this.tween({ targets: i.im, alpha: 1, duration: 240 }); } } this.grip = null; this.tail = false; this.tongsK = 0; this.h.snd('gl.click', 0.15, 0.6);
   }
   private clamp(id: MouldId): void { if (this.mould) this.unclamp(true); const im = this.img(X0, GY + 300, T('m.' + id), 80).setOrigin(0.5, 24 / 340).setRotation(-Math.PI / 2); this.tween({ targets: im, y: GY, duration: 260, ease: 'Back.easeOut' }); this.mould = { id, im, t: 0, out: false }; this.icons.find((i) => i.k === id)?.im.setVisible(false); this.h.snd('gl.wood', 0.9); this.h.buzz(12); this.once('mould', 'h.mould'); this.grip = this.grip ? 'free' : null; this.tail = false; this.still = 0; }
   private unclamp(quick = false): void { const m = this.mould; if (!m || m.out) return; m.out = true; this.h.snd('gl.wood', 0.6, 1.3); this.tween({ targets: m.im, y: GY + 420, alpha: 0, duration: quick ? 160 : 420, delay: quick ? 0 : 160, ease: 'Cubic.easeIn', onComplete: () => m.im.destroy() }); this.after(quick ? 0 : 180, () => { if (this.mould === m) this.mould = null; }); const i = this.icons.find((q) => q.k === m.id); if (i) this.after(500, () => i.im.setVisible(true).setAlpha(1)); }
+  /** a tapped tool hops toward the glass: it wants to be dragged there */
+  private nudge(k: Grip): void { const i = this.icons.find((q) => q.k === k); if (!i) return; this.h.hint(this.h.tt('h.drag')); this.hintN = 3; i.im.setVisible(true).setAlpha(1); this.tween({ targets: i.im, x: i.x + 40, y: i.y - 120, duration: 260, yoyo: true, ease: 'Sine.easeOut' }); }
   private once(k: string, hint: string): void { const n = this.h.sv.seen['h.' + k] ?? 0; if (n < 2) { this.h.sv.seen['h.' + k] = n + 1; this.h.hint(this.h.tt(hint)); this.hintN = 5; } }
   private tell(k: string, gap = 14): void { if (this.t - (this.said[k] ?? -99) < gap) return; if (this.h.master.say('m.' + k)) this.said[k] = this.t; }
 
@@ -74,11 +77,11 @@ export class Shape extends Stage {
     this.draw(dt, p, by, c); m.brow = near(m.brow, clamp(this.breath + (g.thin < 0.22 ? 1.2 : 0)), 6, dt); m.update(dt, g.heat * 0.7);
   }
   private hints(dt: number, cold: boolean): void {
-    this.hintN -= dt; const h = this.h, first = h.sv.made < 2; if (first && this.t > 0.7 && this.t < 1 && this.hintN <= 0) { h.hint(h.tt('h.first')); this.hintN = 9; }
+    this.hintN -= dt; const h = this.h, first = h.sv.made < 2; this.idle = this.grip ? 0 : this.idle + dt; if (!this.cutOn && this.idle > 3 && !this.teach) { h.hint(h.tt('h.first')); this.hintN = 5; this.teach = ghost(this, [[470, BENCH + 170]], 1500); } if (first && this.t > 0.7 && this.t < 1 && this.hintN <= 0) { h.hint(h.tt('h.first')); this.hintN = 9; }
     if (first && !this.taught && this.blown > 0.45) { this.taught = true; if (this.spun < 0.5) { h.hint(h.tt('h.turn')); this.hintN = 6; } }
     if (this.taught && this.spun > 1.2 && this.hintN > 1 && this.t < 14) this.hintN = 0.01;
     if (this.hintN < 0 && this.hintN > -0.5) { h.hint(''); this.hintN = -1; } if (first && this.hintN <= -1) { if (cold && this.blown > 0.6 && this.flamePower * Math.exp(-(((this.bx - X0 - this.g.L / 2) / (this.g.L / 2)) ** 2)) < 0.3) { h.hint(h.tt('h.fire')); this.hintN = 4; } }
-    if (!this.cutOn && (this.g.maxR > 58 || this.t > 12 || this.g.L > 200)) { this.cutOn = true; this.cut.setVisible(true).setAlpha(0); this.tween({ targets: this.cut, alpha: 1, duration: 300 }); if (first) this.after(6000, () => { h.hint(h.tt('h.done')); this.hintN = 4; }); }
+    if (!this.cutOn && (this.g.maxR > 58 || this.t > 7 || this.g.L > 200)) { this.cutOn = true; this.teach?.(); this.teach = null; this.cut.setVisible(true).setAlpha(0); this.tween({ targets: this.cut, alpha: 1, duration: 300 }); if (first) this.after(6000, () => { h.hint(h.tt('h.done')); this.hintN = 4; }); }
   }
   private draw(dt: number, p: number, by: number, c: Control): void {
     const { g, h } = this, L = h.lathe, x0 = X0 + this.slide, jig = c.breath * Math.sin(this.t * 47) * 0.5; liveBody(g, this.body); L.touchBody(); L.spin = g.theta; L.go.setPosition(x0, GY + jig); this.pipe.x = x0 + 4; this.grain.x = x0 - 84; this.grain.tilePositionY = -g.theta * 14; this.grain.tilePositionX = 0;

@@ -7,7 +7,7 @@ import { emptyBody, GU, GV, PU, PV, type Body, type Lathe } from './lathe';
 import { ENAMEL, GLIT, LACQ, paintOp, RHO, type Brush, type Op } from './orn';
 import { NOTE } from './sfx';
 import { clamp } from './sim';
-import { ADD, near, Stage, type Host } from './stage';
+import { ADD, ghost, near, Stage, type Host } from './stage';
 
 export const CX = W / 2;
 /** the cold ornament hangs from its neck; where and how big */
@@ -63,38 +63,40 @@ function pots(st: Stage & { add: Stage['add']; img: Stage['img'] }, h: Host, col
 
 /** COLOUR. A copper vat: what is under the surface takes the dye, the longer the deeper. A swing makes the edge slant. */
 export class Dip extends Hung {
-  private vy: number; private sy: number; private oy = 0; private ly = 0; private lx = 0; private vx = 0; private col = 0; private cols: number[]; private wet = 0; private was = false; private surf: Phaser.GameObjects.Image; private front: Phaser.GameObjects.Image; private drips: Phaser.GameObjects.Particles.ParticleEmitter; private dripN = 0; private said = false; private y0 = 0; private wob = 0;
+  private vy: number; private sy: number; private oy = 0; private ly = 0; private lx = 0; private vx = 0; private col = 0; private cols: number[]; private wet = 0; private was = false; private surf: Phaser.GameObjects.Image; private front: Phaser.GameObjects.Image; private drips: Phaser.GameObjects.Particles.ParticleEmitter; private dripN = 0; private said = false; private y0 = 0; private wob = 0; private vk = 1; private dipped = false; private teach: (() => void) | null = null; private idle = 0;
   constructor(h: Host) {
-    super(h, 'next'); this.rot = 0; this.cols = [...lacquers(h.sv).map((i) => LACQ[i]), 0xe4f0f4]; const chips = h.rows.bottom - 140; this.vy = Math.min(chips - 260, Math.round(BENCH + 70)); this.sy = this.vy; this.img(CX, this.vy - 12, T('vatback'), 90); this.surf = this.img(CX, this.vy, T('dye'), 91); this.front = this.img(CX, this.vy, T('dye'), 110); this.front.setCrop(0, 46, 460, 46); this.img(CX, this.vy - 40, T('vat'), 111).setOrigin(0.5, 0);
+    super(h, 'next'); this.rot = 0; this.cols = [...lacquers(h.sv).map((i) => LACQ[i]), 0xe4f0f4]; const chips = h.rows.bottom - 140; this.vy = Math.min(chips - 260, Math.round(BENCH + 70)); this.sy = this.vy; const vk = (this.vk = clamp((chips - 56 - (this.vy - 40)) / 330, 0.6, 1)); this.img(CX, this.vy - 12 * vk, T('vatback'), 90).setScale(vk); this.surf = this.img(CX, this.vy, T('dye'), 91).setScale(vk); this.front = this.img(CX, this.vy, T('dye'), 110).setScale(vk); this.front.setCrop(0, 46, 460, 46); this.img(CX, this.vy - 40 * vk, T('vat'), 111).setOrigin(0.5, 0).setScale(vk);
     this.drips = this.add(h.s.add.particles(0, 0, 'dot', { speedY: { min: 20, max: 60 }, gravityY: 1100, scaleX: 0.28, scaleY: 0.5, lifespan: 900, emitting: false, maxParticles: 30, tint: { onEmit: () => this.cols[this.col] } } as Phaser.Types.GameObjects.Particles.ParticleEmitterConfig).setDepth(105)); const mark = pots(this, h, this.cols, chips, 40, W - 40, 'dye', (i) => this.pickDye(i)); mark(0); this.pickDye(0); this.y0 = GY - 6 - 60; h.master.goto(596, 0); if ((h.sv.seen['h.dip'] ?? 0) < 2) { h.sv.seen['h.dip'] = (h.sv.seen['h.dip'] ?? 0) + 1; h.hint(h.tt('h.dip')); }
   }
   protected leave(): void { this.h.go('paint'); }
   private pickDye(i: number): void { this.col = i; for (const s of [this.surf, this.front]) s.setTint(this.cols[i]); }
   down(x: number, y: number): void { super.down(x, y); this.ly = y; this.lx = x; }
   update(dt: number): void {
-    this.t += dt; const { L, h } = this, z = fit(L.body, 290, Math.min(330, this.vy - 210)); L.zoom = near(L.zoom, z, 7, dt); const len = L.body.L * L.zoom, low = this.vy + len / 2 - 26 - this.y0; if (this.held) { this.oy = clamp(this.oy + this.py - this.ly, -40, low); this.vx = near(this.vx, (this.px - this.lx) / Math.max(dt, 0.004), 12, dt); this.ly = this.py; this.lx = this.px; } else { this.oy = near(this.oy, 0, 3.2, dt); this.vx = near(this.vx, 0, 6, dt); }
+    this.t += dt; const { L, h } = this, z = fit(L.body, 290, Math.min(330, this.vy - 210)); L.zoom = near(L.zoom, z, 7, dt); const len = L.body.L * L.zoom, low = this.vy + len / 2 - 26 - this.y0; this.idle = this.held || this.dipped ? 0 : this.idle + dt; if (!this.dipped && !this.teach && (this.t > 0.9 && (h.sv.seen['h.dip'] ?? 0) <= 2 || this.idle > 3.5)) this.teachDip(len); if (this.held) { const bottom = this.y0 + this.oy + len / 2, reach = this.py > bottom + 20 ? clamp(this.py - this.y0 - len / 2, -40, low) : -99; this.oy = clamp(this.oy + this.py - this.ly, -40, low); if (reach > this.oy) this.oy = near(this.oy, reach, 9, dt); this.vx = near(this.vx, (this.px - this.lx) / Math.max(dt, 0.004), 12, dt); this.ly = this.py; this.lx = this.px; } else { this.oy = near(this.oy, 0, 3.2, dt); this.vx = near(this.vx, 0, 6, dt); }
     this.rot = near(this.rot, clamp(-this.vx / 900, -0.62, 0.62), 7, dt); this.cy = near(this.cy, this.y0 + this.oy, 18, dt); this.cx = near(this.cx, CX, 6, dt); L.spin += dt * 0.7; this.place(); this.bob(dt, len);
     h.master.update(dt, 0);
   }
   private bob(dt: number, len: number): void {
     const { L, h } = this, sn = Math.sin(this.rot), cs = Math.cos(this.rot), nx = L.go.x, ny = L.go.y, z = L.zoom, bottom = ny + cs * len, under = bottom > this.sy + 4, c = this.cols[this.col], C = [(c >> 16) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255], water = this.col === this.cols.length - 1, k = 1 - Math.exp(-dt * (water ? 4 : 2.1)); void nx;
-    if (under !== this.was) { this.was = under; h.snd(under ? 'gl.dip' : 'gl.drip', 0.9, under ? 1 : 0.8); if (under) h.buzz(12); this.wob = 1; }
+    if (under !== this.was) { this.was = under; h.snd(under ? 'gl.dip' : 'gl.drip', 0.9, under ? 1 : 0.8); if (under) { h.buzz(12); if (!this.dipped) { this.dipped = true; this.teach?.(); this.teach = null; } } this.wob = 1; }
     if (under) { const tint = L.tint, d = (this.sy - ny) / z; L.eachCell((i, x, y) => { if (x * sn + y * cs > d) { const j = i * 3; for (let q = 0; q < 3; q++) tint[j + q] += ((water ? 1 : C[q]) - tint[j + q]) * k; } }); L.touchData(); this.wet = 1.2; if (!this.said && this.t > 1.5 && !water) { this.said = true; this.after(900, () => h.master.say('m.dip')); } }
     else if (this.wet > 0) { this.wet -= dt; this.dripN -= dt; if (this.dripN < 0) { this.dripN = 0.09 + (1.2 - this.wet) * 0.16; this.drips.emitParticleAt(L.go.x - sn * len, bottom - 3, 1); this.after(260, () => { this.wob = Math.max(this.wob, 0.35); if (Math.random() < 0.6) h.snd('gl.drip', 0.35, 1 + Math.random() * 0.7); }); } }
-    this.wob = Math.max(0, this.wob - dt * 1.2); const w = 1 + Math.sin(this.t * 22) * 0.025 * this.wob; this.surf.setScale(1, w); this.front.setScale(1, w);
+    this.wob = Math.max(0, this.wob - dt * 1.2); const w = 1 + Math.sin(this.t * 22) * 0.025 * this.wob; this.surf.setScale(this.vk, this.vk * w); this.front.setScale(this.vk, this.vk * w);
   }
-  get info(): object { return { vy: this.vy, cy: this.cy, oy: this.oy }; }
+  /** a ghost finger lowers the ball into the vat */
+  private teachDip(len: number): void { const x = CX + 40, y = this.y0 + len * 0.45; this.teach = ghost(this, [[x, y], [x, this.vy + 70 * this.vk], [x, this.vy + 70 * this.vk]], 1300); }
+  get info(): object { return { vy: this.vy, cy: this.cy, oy: this.oy, dipped: this.dipped }; }
 }
 
 /** PAINTING. The wheel turns the ball; the brush only has to be somewhere. */
 export class Paint extends Hung {
-  private tool: Brush = 'thin'; private col = 0; private wheel = 1; private sp = 0; private speed = 1; private op: Op | null = null; private st = { d: 0 }; private tx = 0; private ty = 0; private brush: Phaser.GameObjects.Image; private tipDot: Phaser.GameObjects.Image; private shaker: Phaser.GameObjects.Image; private sndT = 0; private grains: Phaser.GameObjects.Particles.ParticleEmitter; private icons: { b: Brush; c: Phaser.GameObjects.Container; y: number }[] = []; private potKill: (() => void) | null = null; private rad: { L: number; radius: (t: number) => number }; private go2: Phaser.GameObjects.Image; private wl?: Phaser.GameObjects.Text; private closed = false; private done = false; private vmin = 0; private vmax = 0; private rowY: [number, number]; private glCol = 0; private usedShard = false; private inside: Pots;
+  private tool: Brush = 'thin'; private col = 0; private wheel = 1; private sp = 0; private speed = 1; private op: Op | null = null; private st = { d: 0 }; private tx = 0; private ty = 0; private brush: Phaser.GameObjects.Image; private tipDot: Phaser.GameObjects.Image; private shaker: Phaser.GameObjects.Image; private sndT = 0; private grains: Phaser.GameObjects.Particles.ParticleEmitter; private icons: { b: Brush; c: Phaser.GameObjects.Container; y: number }[] = []; private potKill: (() => void) | null = null; private rad: { L: number; radius: (t: number) => number }; private go2: Phaser.GameObjects.Image; private wl?: Phaser.GameObjects.Text; private closed = false; private done = false; private vmin = 0; private vmax = 0; private rowY: [number, number]; private glCol = 0; private usedShard = false; private inside: Pots; private off = false; private painted = false; private teach: (() => void) | null = null;
   constructor(h: Host) {
     super(h, 'hang'); const l = this.L; this.rot = 0; this.cy = Math.min(this.cy, GY - 6); this.rad = { L: l.body.L, radius: (t) => l.radius(t) }; const y1 = h.rows.bottom - 150, y0 = y1 - 112; this.rowY = [y0, y1]; this.next.setPosition(W - 160, h.rows.bottom - 34); h.pos.next = [W - 160, h.rows.bottom - 34];
     this.brush = this.img(0, 0, T('brush'), 400).setOrigin(0.5, 0.01).setVisible(false); this.tipDot = this.img(0, 0, 'dot', 401).setVisible(false); this.shaker = this.img(0, 0, T('shaker'), 400).setVisible(false); this.grains = this.add(h.s.add.particles(0, 0, 'spark', { speedY: { min: 200, max: 330 }, speedX: { min: -34, max: 34 }, gravityY: 500, scale: { min: 0.1, max: 0.28 }, alpha: { start: 1, end: 0.2 }, lifespan: 620, emitting: false, maxParticles: 60, tint: { onEmit: () => (this.glCol === 9 ? [0xff8aa8, 0xffe08a, 0x8ae0ff][Math.floor(Math.random() * 3)] : GLIT[this.glCol]) } } as Phaser.Types.GameObjects.Particles.ParticleEmitterConfig).setDepth(140));
     const bs = brushes(h.sv), step = Math.min(98, (W - 40) / bs.length), x0 = CX - ((bs.length - 1) * step) / 2; bs.forEach((b, i) => this.icon(b, x0 + i * step, y0)); this.go2 = this.img(70, h.rows.bottom - 34, T('wheel'), 300).setInteractive({ useHandCursor: true }); this.go2.on('pointerdown', () => { this.speed = this.speed === 1 ? 2.1 : this.speed > 1 ? 0 : 1; h.snd('gl.ratchet', 1); h.snd('gl.spin', 0.7); }); h.pos.speed = [70, h.rows.bottom - 34];
     const ws = wheels(h.sv); if (ws.length > 1) { const y = h.rows.bottom - 34, c = this.add(lacquerButton(h.s, h.P, 208, y, '×1', () => { this.wheel = ws[(ws.indexOf(this.wheel) + 1) % ws.length]; this.wl?.setText('×' + this.wheel); h.snd('gl.ratchet', 1, 1.2); }, { size: 34, minW: 120, quiet: true })); this.wl = c.list.find((o) => o instanceof Phaser.GameObjects.Text) as Phaser.GameObjects.Text; h.pos.sym = [208, y]; }
-    this.inside = new Pots(h); this.choose('thin'); h.master.goto(616, 10); if ((h.sv.seen['h.paint'] ?? 0) < 2) { h.sv.seen['h.paint'] = (h.sv.seen['h.paint'] ?? 0) + 1; h.hint(h.tt('h.paint')); }
+    this.inside = new Pots(h); this.choose('thin'); h.master.goto(616, 10); if ((h.sv.seen['h.paint'] ?? 0) < 2) { h.sv.seen['h.paint'] = (h.sv.seen['h.paint'] ?? 0) + 1; h.hint(h.tt('h.paint')); this.after(900, () => { if (!this.painted) this.teach = ghost(this, [[this.cx + 14, this.cy + 118]], 1600); }); }
   }
   private icon(b: Brush, x: number, y: number): void {
     const s = this.h.s, k = `ic.${b}`, tx = this.h.art.tex(k, 90, 92, (c) => {
@@ -121,13 +123,13 @@ export class Paint extends Hung {
     const on = this.held && !this.done, gl = this.tool === 'glit'; this.brush.setVisible(on && !gl); this.tipDot.setVisible(on && !gl && this.tool !== 'rag' && this.tool !== 'varn'); this.shaker.setVisible(on && gl);
     if (on) {
       const [ax, ay] = this.aim(), d = Math.hypot(ax - this.tx, ay - this.ty), lazy = gl ? 0 : 5; if (d > lazy) { const k = ((d - lazy) / d) * (1 - Math.exp(-dt * 30)); this.tx += (ax - this.tx) * k; this.ty += (ay - this.ty) * k; } // a lazy brush: trembling of the hand is not painted
-      this.brush.setPosition(this.tx, this.ty).setRotation(-0.13 + clamp((ax - this.tx) / 90, -0.3, 0.3)).setTint(0xffffff); this.tipDot.setPosition(this.tx, this.ty + 12).setTint(ENAMEL[this.col]).setDisplaySize(20, 30); if (gl) this.sprinkle(dt); else this.stroke();
+      this.brush.setPosition(this.tx, this.ty).setRotation(-0.13 + clamp((ax - this.tx) / 90, -0.3, 0.3)).setTint(0xffffff); this.tipDot.setPosition(this.tx, this.ty + 12).setTint(ENAMEL[this.col]).setDisplaySize(20, 30); if (gl) this.sprinkle(dt); else this.stroke(); this.brush.setAlpha(this.off && !gl ? 0.45 : 1); this.tipDot.setAlpha(this.off ? 0.3 : 1);
     }
     h.master.update(dt, 0);
   }
   private capK = 0.6;
   private stroke(): void {
-    const { L, h } = this, q = L.pick(this.tx, this.ty); if (!q) { this.endOp(); return; } const u = q.u * PU, v = q.t * PV, t = this.tool;
+    const { L, h } = this, q = L.pick(this.tx, this.ty); this.off = !q; if (!q) { this.endOp(); return; } if (!this.painted) { this.painted = true; this.teach?.(); this.teach = null; } const u = q.u * PU, v = q.t * PV, t = this.tool;
     if (t === 'varn' || t === 'rag') { const R = q.R, rho = RHO[t]; for (let dv = -8; dv <= 8; dv++) for (let du = -14; du <= 14; du++) { const x = (du / GU) * 6.283 * R, y = (dv / GV) * L.body.L; if (x * x + y * y > rho * rho) continue; const b = Math.round(q.t * GV) + dv; if (b < 0 || b >= GV) continue; const i = b * GU + (((Math.round(q.u * GU) + du) % GU) + GU) % GU; if (t === 'varn') L.varn[i] = Math.min(1, L.varn[i] + 0.35); else { L.varn[i] = 0; L.glit[i] = 0; } } L.touchData(); if (this.h.s.time.now - this.sndT > 230) { this.sndT = this.h.s.time.now; h.snd(t === 'varn' ? 'gl.sing' : 'gl.squeeze', t === 'varn' ? 0.35 : 0.6, NOTE(q.t) * 0.5); } if (t === 'varn') return; }
     if (!this.op) { this.op = { b: BRUSH.indexOf(t), c: this.col, k: t === 'rag' ? 1 : this.wheel, p: [u, v] }; h.ops.push(this.op); this.st = { d: 0 }; paintOp(L.paint, this.rad, this.op, 0, this.st); this.vmin = this.vmax = v; L.touchPaint(); h.snd('gl.dab', 0.5, NOTE(q.t)); return; }
     const p = this.op.p, n = p.length; if (Math.hypot(u - p[n - 2], v - p[n - 1]) < 1.6) return; if (Math.abs(u - p[n - 2]) > PU * 0.4) { this.endOp(); return; } p.push(u, v); paintOp(L.paint, this.rad, this.op, n / 2, this.st); L.touchPaint(); this.vmin = Math.min(this.vmin, v); this.vmax = Math.max(this.vmax, v); if (t === 'rag') return;
