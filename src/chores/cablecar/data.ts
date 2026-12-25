@@ -36,7 +36,7 @@ export function dailyRide(seed: number): Ride {
   const f: Feature[] = ['windF', 'windB', 'ice', 'meet', 'cloud', 'birds', 'view'], way: Feature[] = ['none']; for (let i = 0; i < 6; i++) { way.push(pick(f)); if (i === 2) way.push('none'); } way.push('none');
   return { id: 'daily', cast, wishes, way, sky: (['day', 'dusk', 'night', 'dawn'] as const)[Math.floor(r() * 4)] };
 }
-export const FREE: Ride = { id: 'free', cast: ['petka', 'bath', 'ball', 'goat', 'gift', 'gift', 'cat'], wishes: {}, way: Array.from({ length: 40 }, (_, i): Feature => (['none', 'birds', 'none', 'meet', 'view'] as const)[i % 5]), sky: 'dusk', free: true };
+export const FREE: Ride = { id: 'free', cast: ['petka', 'bath', 'ball', 'goat', 'gift', 'gift', 'cat'], wishes: {}, way: Array.from({ length: 14 }, (_, i): Feature => (['none', 'birds', 'none', 'meet', 'view'] as const)[i % 5]), sky: 'dusk', free: true };
 
 /** how big and how heavy (game units) */
 export const BODY: Record<Id, { w: number; h: number; m: number; fr: number; kind: 'person' | 'box' | 'ball' | 'bath' }> = {
@@ -66,10 +66,10 @@ export class Drive {
   x = 0; v = 0; lever = 0; r = 0; w = 0; acc = 0; slip = 0; wind = 0;
   constructor(readonly end: number, readonly damp = 0.24) {}
   /** off = how far the load leans to one side (−1…1), ice = wheels on ice */
-  step(dt: number, off: number, ice: boolean, free = false): void {
+  step(dt: number, off: number, ice: boolean): void {
     const want = this.lever * VMAX, left = this.end + 46 - this.x; let a = Math.max(-330, Math.min(330, (want - this.v) * 1.9)); if (want < 2 && this.v < 14) a = -this.v * 6;
     if (ice) { const hard = Math.abs(want - this.v) > 120 || (this.lever > 0.7 && this.v > 250); this.slip += ((hard ? 1 : 0) - this.slip) * Math.min(1, dt * (hard ? 9 : 3)); a = a * (1 - 0.94 * this.slip) - (this.slip > 0.5 ? this.v * 0.5 : 0); } else this.slip = Math.max(0, this.slip - dt * 4);
-    if (!free && left < 120) { const top = Math.max(0, left) * 3.4; if (this.v > top) a = Math.min(a, (top - this.v) * 7); }
+    if (left < 120) { const top = Math.max(0, left) * 3.4; if (this.v > top) a = Math.min(a, (top - this.v) * 7); }
     a = Math.max(-1100, Math.min(420, a)); this.v = Math.max(0, this.v + a * dt); this.x += this.v * dt; this.acc += (a - this.acc) * Math.min(1, dt * 14);
     const eq = this.acc / 980 + this.wind + off * 0.2, n = 2; for (let i = 0; i < n; i++) { this.w += (-OM2 * Math.sin(this.r) + OM2 * eq * Math.cos(this.r) - this.damp * this.w) * (dt / n); if (Math.abs(this.r) > 0.5) this.w -= (Math.abs(this.r) - 0.5) * Math.sign(this.r) * 60 * (dt / n); this.r += this.w * (dt / n); }
   }
