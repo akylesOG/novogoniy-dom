@@ -48,7 +48,7 @@ export interface NightDef { id: string; steps: Step[] }
 /** told once in this order; then `anyNight` */
 export const NIGHTS: readonly NightDef[] = [
   { id: 'first', steps: [come('pasha'), come('granny'), come('timka'), wind, lost('potap', 'dog')] },
-  { id: 'song', steps: [come('gosha'), come('olya'), come('goat'), wind, lost('arkady', 'zina'), door] },
+  { id: 'song', steps: [come('gosha', 'olya'), come('goat'), wind, lost('arkady', 'zina'), door] },
   { id: 'quarrel', steps: [come('lev'), come('semyon'), come('granny'), wind, come('valera'), lost('nastya', 'seva'), door] },
   { id: 'opera', steps: [come('aida'), come('gosha', 'pasha'), wind, come('potap'), lost('olya', 'goat'), door, come('zina')] },
   { id: 'eve', steps: [come('makar'), come('lev', 'semyon'), wind, come('granny'), lost('timka', 'dog'), come('seva'), { k: 'feast' }] },
