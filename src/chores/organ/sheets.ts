@@ -31,11 +31,11 @@ export class Sheet {
 /** a head and shoulders, whatever the size of the person: z = height on the screen */
 const portrait = (s: Phaser.Scene, key: string, l: PersonLook, x: number, y: number, z: number): Phaser.GameObjects.Image => { const im = s.add.image(x, y, key), f = im.frame, q = l.size ?? 1, u = f.height / PERSON.h, top = Math.max(0, (PERSON.base - (q < 0.8 ? 262 : 250) * q) * u), hh = 142 * q * u; im.setCrop(0, top, f.width, hh).setOrigin(0.5, (top + hh / 2) / f.height).setScale(z / hh); return im; };
 
-export function rack(s: Phaser.Scene, P: FairPalette, tt: TT, sv: OrganSave, pick: (id: string) => void, closed: () => void): Sheet {
+export function rack(s: Phaser.Scene, P: FairPalette, tt: TT, sv: OrganSave, want: string[], pick: (id: string) => void, closed: () => void): Sheet {
   const ids = [...ALL_DRUMS, 'own0', 'own1', 'own2'], rows = Math.ceil(ids.length / 2), rh = Math.min(104, (H - 340) / rows), sh = new Sheet(s, P, 130 + rows * rh, 'rack', closed); sh.add(words(s, 0, sh.top + 54, tt('drums'), 50, { title: true }));
   ids.forEach((id, i) => {
     const x = i % 2 ? 160 : -160, y = sh.top + 100 + rh * (Math.floor(i / 2) + 0.5), open = id.startsWith('own') || sv.drums.includes(id), c = sh.tile(id, x, y, 304, rh - 12, sv.last === id, open ? () => { sh.close(); pick(id); } : null);
-    if (!open) { c.add(words(s, 0, 0, tt('d.lost'), 21, { col: '#b79ab0', wrap: 280 })); return; } const d = drumOf(sv, id); c.add(s.add.image(-122, 0, T('wish'), d.mood).setScale(0.58)); const t = words(s, -92, sv.square === id ? -10 : 0, tt(`d.${id}`), 23, { left: true, wrap: 226 }); if (t.height > rh - 14) t.setScale((rh - 14) / t.height); c.add(t); if (sv.square === id) c.add(words(s, -92, rh / 2 - 24, `♪ ${tt('own.onsquare')}`, 16, { left: true, col: '#ffe08a', wrap: 240 }));
+    if (!open) { c.add(words(s, 0, 0, tt('d.lost'), 21, { col: '#b79ab0', wrap: 280 })); return; } const d = drumOf(sv, id), face = s.add.image(-122, 0, T('wish'), d.mood).setScale(0.58); c.add(face); if (want.includes(d.mood) && sv.last !== id) { s.tweens.add({ targets: face, scale: 0.76, duration: 380, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' }); face.once('destroy', () => s.tweens.killTweensOf(face)); } const t = words(s, -92, sv.square === id ? -10 : 0, tt(`d.${id}`), 23, { left: true, wrap: 226 }); if (t.height > rh - 14) t.setScale((rh - 14) / t.height); c.add(t); if (sv.square === id) c.add(words(s, -92, rh / 2 - 24, `♪ ${tt('own.onsquare')}`, 16, { left: true, col: '#ffe08a', wrap: 240 }));
   }); return sh;
 }
 

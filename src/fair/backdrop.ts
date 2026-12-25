@@ -2,10 +2,11 @@ import Phaser from 'phaser';
 import type { DayPhase } from '../core/clock';
 import { ensureLookTextures, LOOK_TEX } from '../core/look';
 import { quality } from '../core/quality';
+import { FADE } from '../core/ui';
 import { H, W } from '../core/style';
 import { bough } from '../forest/trees';
-import { paintFir, paintStar, type FirStamp } from './fir';
-import { blob, bulbString, canvas, clamp, glow, gouache, lerp, mix, noise1, rgba, rnd, sagging, soften, taper, warmLight, wash, type Bulb, type Ctx } from './paint';
+import { firSteps, paintStar, type FirStamp } from './fir';
+import { blob, bulbString, canvas, clamp, glow, lerp, mix, noise1, rgba, rng, rnd, sagging, soften, taper, warmLight, wash, type Bulb, type Ctx } from './paint';
 import { fairPalette, type FairPalette } from './palette';
 import { paintCrowd } from './people';
 import { paintStall, type Goods } from './stalls';
@@ -64,6 +65,8 @@ export interface Fair {
   wake(ms: number, when?: (x: number, y: number) => number, done?: () => void): void;
   /** finish a running wake-up now */
   finish(): void; readonly awake: boolean;
+  /** runs `f` once every painting of the fair is baked (they bake over the first frames, behind a veil); at once if they are */
+  whenBaked(f: () => void): void;
 }
 
 const mul = (a: number, b: number): number => { let o = 0; for (const q of [16, 8, 0]) o |= Math.round((((a >> q) & 255) * ((b >> q) & 255)) / 255) << q; return o; };
@@ -76,11 +79,19 @@ export function addFair(scene: Phaser.Scene, o: FairOpts): Fair {
   const texture = (name: string, src: HTMLCanvasElement): string => { const key = pre + name; if (scene.textures.exists(key)) scene.textures.remove(key); scene.textures.addCanvas(key, src); made.push(key); return key; };
   let run: { t: number; ms: number; when: (x: number, y: number) => number; done?: () => void } | null = null, awake = true;
   let frameN = 0;
+  /** BAKING SPREAD OVER FRAMES: the big paintings get their canvas (and so their size) at once, but are painted a slice per frame
+   *  behind a veil in the fade colour, which lifts like the usual fade-in when all is done. Pixels end up the same as a one-go bake. */
+  /** a texture that is painted later: its canvas is made blank now (and sized); the painting goes on `c`, an offscreen copy, never touched by the GPU */
+  const jobs: { key: string; g: Iterator<void>; off?: HTMLCanvasElement }[] = [], later = (key: string, g: Iterator<void>, off?: HTMLCanvasElement): void => { jobs.push({ key, g, off }); }, blank = (name: string, w: number, h: number): [string, Ctx, HTMLCanvasElement] => { const [cv] = canvas(w, h), [off, c] = canvas(w, h); return [texture(name, cv), c, off]; };
+  let veil: Phaser.GameObjects.Rectangle | null = null; const baked: (() => void)[] = [];
+  const bake = (): void => { const t0 = performance.now(); while (jobs.length && performance.now() - t0 < 9) { const j = jobs[0]; if (j.g.next().done) { jobs.shift(); const t = j.key ? (scene.textures.get(j.key) as Phaser.Textures.CanvasTexture) : null; if (t && 'refresh' in t) { if (j.off) { const d = t.getSourceImage() as HTMLCanvasElement; d.getContext('2d')!.drawImage(j.off, 0, 0); } t.refresh(); } } }
+    if (!jobs.length && baked.length) baked.splice(0).forEach((f) => f());
+    if (!jobs.length && veil) { const v = veil; veil = null; scene.tweens.add({ targets: v, alpha: 0, duration: FADE.inMs, onComplete: () => v.destroy() }); } };
   /** Phaser draws what is off screen too: in a wide world hide it from the camera (not via `visible`, that belongs to quality and to you) */
   const cull = () => { const cam = scene.cameras.main, L = cam.scrollX, vw = W * 0.5 / cam.zoom + 90; for (const q of scene.children.list) { if (!(q instanceof Phaser.GameObjects.Image) || q.scrollFactorX === 0) continue; const w = q.displayWidth, x = q.x - L * q.scrollFactorX - w * q.originX, r = Math.abs(q.angle) > 2 ? q.displayHeight : 0; q.cameraFilter = x - r > W / 2 + vw || x + w + r < W / 2 - vw ? cam.id : 0; } };
-  const tick = (_t: number, dt: number) => { if (span && frameN++ % 5 === 0) cull(); if (!run) return; run.t += Math.min(dt, 50) / run.ms; for (const l of lits) l.set(ease((run.t - run.when(l.x, l.y) * 0.82) / 0.18)); if (run.t >= 1.02) F.finish(); };
+  const tick = (_t: number, dt: number) => { if (jobs.length || veil) bake(); if (span && frameN++ % 5 === 0) cull(); if (!run) return; run.t += Math.min(dt, 50) / run.ms; for (const l of lits) l.set(ease((run.t - run.when(l.x, l.y) * 0.82) / 0.18)); if (run.t >= 1.02) F.finish(); };
   scene.events.on('update', tick);
-  scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { scene.events.off('update', tick); dead.forEach((f) => f()); made.forEach((k) => scene.textures.remove(k)); });
+  scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { scene.events.off('update', tick); jobs.length = 0; dead.forEach((f) => f()); made.forEach((k) => scene.textures.remove(k)); });
 
   const firX = o.fir === false ? width / 2 : o.fir?.x ?? width / 2, ff = o.fir === false ? 0.5 : o.fir?.factor ?? (span ? 0.5 : 1);
   const F: Fair = {
@@ -97,6 +108,7 @@ export function addFair(scene: Phaser.Scene, o: FairOpts): Fair {
     get awake() { return awake; },
     sleep() { awake = false; run = null; for (const l of lits) l.set(0); },
     wake(ms, when = (x) => clamp(Math.abs(x - width / 2) / width), done) { run = { t: 0, ms, when, done }; },
+    whenBaked(f) { if (jobs.length) baked.push(f); else f(); },
     finish() { const d = run?.done; run = null; awake = true; for (const l of lits) l.set(1); d?.(); },
   };
 
@@ -107,19 +119,21 @@ export function addFair(scene: Phaser.Scene, o: FairOpts): Fair {
   };
   // ── sky: ultramarine falling into the glow of the square
   {
-    const K = 0.5, w = W * K, h = (G + 30) * K, [cv, c] = canvas(w, h), r = rnd(seed * 31 + 7), g = c.createLinearGradient(0, 0, 0, h), nz = noise1(seed + 5);
+    const K = 0.5, w = W * K, h = (G + 30) * K, [key, c, off] = blank('sky', w, h);
+    later(key, (function* () { const r = rnd(seed * 31 + 7), g = c.createLinearGradient(0, 0, 0, h), nz = noise1(seed + 5);
     [0, 0.38, 0.72, 1].forEach((q, i) => g.addColorStop(q, rgba(P.sky[i]))); c.fillStyle = g; c.fillRect(0, 0, w, h);
     for (let i = 0; i < 30; i++) { const t = r(), y = h * (0.1 + t * 0.85), x = r() * w, l = w * (0.16 + r() * 0.34); c.fillStyle = rgba(mix(mix(P.sky[1], P.sky[2], r()), P.sky[3], t * 0.7), 0.09 + t * 0.07); for (let k = -4; k <= 4; k++) blob(c, x + k * l * 0.2, y + nz(x + k) * 6, l * 0.24, h * 0.012 * (5 - Math.abs(k)) * 0.6); }
-    gouache(c, 0, 0, w, h, { n: 2200, size: 17, angle: -0.1, spread: 0.5, jitter: 0.045, alpha: 0.32, seed });
+    yield; yield* gouacheSteps(c, 0, 0, w, h, { n: 2200, size: 17, angle: -0.1, spread: 0.5, jitter: 0.045, alpha: 0.32, seed });
     if (P.stars > 0) { c.globalCompositeOperation = 'lighter'; for (let i = 0; i < 130; i++) { const x = r() * w, y = Math.pow(r(), 1.3) * h * 0.66, z = 0.35 + r() * r() * 0.9; c.fillStyle = rgba(r() < 0.3 ? 0xffe2b8 : 0xdce6ff, P.stars * (0.3 + r() * 0.6)); blob(c, x, y, z, z); } }
-    const im = scene.add.image(0, 0, texture('sky', cv)).setOrigin(0).setScale(1 / K).setScrollFactor(0).setDepth(FD.sky); F.onLight(firX, G - 250, (k) => { im.setTint(mix(mix(P.asleep, 0xffffff, 0.45), 0xffffff, k)); });
+    })(), off);
+    const im = scene.add.image(0, 0, key).setOrigin(0).setScale(1 / K).setScrollFactor(0).setDepth(FD.sky); F.onLight(firX, G - 250, (k) => { im.setTint(mix(mix(P.asleep, 0xffffff, 0.45), 0xffffff, k)); });
     // the glow the whole fair throws into the snowy air
     for (const [y, rw, rh, a, col] of [[G - 60, 1300, 760, 0.5, 0xff9a50], [G - 330, 900, 900, 0.34, 0xffb870]]) { const b = scene.add.image(W / 2, y, LOOK_TEX.bloom).setDisplaySize(rw, rh).setTint(col).setBlendMode(Phaser.BlendModes.ADD).setScrollFactor(0).setDepth(FD.skyline + 1); F.onLight(firX, G - 200, (k) => { b.setAlpha(a * k * (P.phase === 'day' ? 0.5 : 1)); }); }
   }
   // ── gilded skyline
   if (o.skyline !== false) {
-    const f = span ? 0.15 : 0, w = W + span * f, K = 0.65, h = 440, [cv, c] = canvas(w * K, h * K); c.scale(K, K); paintSkyline(c, P, w, h - 10, 340, seed, { cathedral: w * 0.24, tower: w * 0.8, ...o.skyline }); wash(c, P.haze, 0.16, 0.62);
-    F.tinted(scene.add.image(0, G - 46 - h, texture('skyline', cv)).setOrigin(0).setScale(1 / K).setScrollFactor(f, 1).setDepth(FD.skyline));
+    const f = span ? 0.15 : 0, w = W + span * f, K = 0.65, h = 440, [key, c, off] = blank('skyline', w * K, h * K), sk = o.skyline; later(key, (function* () { c.scale(K, K); paintSkyline(c, P, w, h - 10, 340, seed, { cathedral: w * 0.24, tower: w * 0.8, ...sk }); wash(c, P.haze, 0.16, 0.62); })(), off);
+    F.tinted(scene.add.image(0, G - 46 - h, key).setOrigin(0).setScale(1 / K).setScrollFactor(f, 1).setDepth(FD.skyline));
   }
   // ── merchants' houses
   if (o.town !== false) {
@@ -128,7 +142,8 @@ export function addFair(scene: Phaser.Scene, o: FairOpts): Fair {
   }
   // ── the great fir
   if (o.fir !== false) {
-    const h = Math.round(o.fir?.h ?? G + 12 - 190), base = G + 14, sx = ff === 1 ? firX : W / 2 + (firX - W / 2) * ff, st = paintFir(P, { h, seed: seed + 3, dress: o.fir?.dress }), left = sx - st.cx, top = base - st.base, key = texture('fir', st.img), tx = scene.textures.get(key), n = 6; let first!: Phaser.GameObjects.Image;
+    const h = Math.round(o.fir?.h ?? G + 12 - 190), base = G + 14, sx = ff === 1 ? firX : W / 2 + (firX - W / 2) * ff, fo = { h, seed: seed + 3, dress: o.fir?.dress }, dry = firSteps(P, fo, true); let s0 = dry.next(); while (!s0.done) s0 = dry.next(); const st = s0.value, left = sx - st.cx, top = base - st.base, key = texture('fir', st.img), tx = scene.textures.get(key), n = 6; let first!: Phaser.GameObjects.Image;
+    later(key, (function* () { const real = yield* firSteps(P, fo); st.img.getContext('2d')!.drawImage(real.img, 0, 0); })());
     const halo = scene.add.image(sx, base - h * 0.45, LOOK_TEX.bloom).setDisplaySize(h * 1.5, h * 1.7).setTint(0xffa850).setBlendMode(Phaser.BlendModes.ADD).setScrollFactor(ff, 1).setDepth(FD.fir - 1); F.onLight(firX, base - h * 0.6, (k) => { halo.setAlpha(0.4 * k); });
     for (let i = 0; i < n; i++) { // bands with a corner gradient, so the light climbs smoothly
       const y0 = Math.round((i / n) * st.img.height), y1 = Math.round(((i + 1) / n) * st.img.height); tx.add(`b${i}`, 0, 0, y0, st.img.width, y1 - y0); const im = scene.add.image(left, top + y0, key, `b${i}`).setOrigin(0).setScrollFactor(ff, 1).setDepth(FD.fir), kk = [0, 0], put = () => { const a = mix(P.asleep, 0xffffff, kk[0]), b = mix(P.asleep, 0xffffff, kk[1]); im.setTint(a, a, b, b); }; first ??= im;
@@ -142,22 +157,22 @@ export function addFair(scene: Phaser.Scene, o: FairOpts): Fair {
   }
   // ── the far market row and its crowd
   if ((o.market ?? 1) > 0) {
-    const f = span ? 0.66 : 0, w = W + span * f, K = 0.75, h = 250, [cv, c] = canvas(w * K, h * K), r = rnd(seed + 5), y0 = h - 44; c.scale(K, K); const goods: Goods[] = ['oranges', 'shawls', 'honey', 'toys', 'bubliki', 'sweets', 'valenki', 'samovar'], roofs: [number, number][] = [[P.red, P.cream], [P.teal, P.cream], [P.plum, P.gold]], fx = firX * f + (W / 2) * (1 - f);
+    const f = span ? 0.66 : 0, w = W + span * f, K = 0.75, h = 250, [key, c, off] = blank('row', w * K, h * K), y0 = h - 44, crowd = o.market ?? 1; later(key, (function* () { const r = rnd(seed + 5); c.scale(K, K); const goods: Goods[] = ['oranges', 'shawls', 'honey', 'toys', 'bubliki', 'sweets', 'valenki', 'samovar'], roofs: [number, number][] = [[P.red, P.cream], [P.teal, P.cream], [P.plum, P.gold]], fx = firX * f + (W / 2) * (1 - f);
     const free = (x: number, m: number) => (o.gaps ?? []).every((q) => Math.abs(x - (q.x * f + (W / 2) * (1 - f))) > q.w / 2 + m) && (o.fir === false || Math.abs(x - fx) > 100 + m);
-    let i = seed; for (let x = 30 + r() * 40; x < w; x += 168 + r() * 60, i++) if (free(x, 80)) paintStall(c, P, x, y0, 0.47 + r() * 0.05, { goods: goods[i % 8], seed: i, roof: roofs[i % 3] }); else if (r() < 0.5) paintLamp(c, P, x, y0, 0.55, i);
-    paintCrowd(c, P, -10, w, y0 + 12, 0.36, seed + 8, (o.market ?? 1) * 1.1); wash(c, P.haze, 0.2, 0.1); slices(texture('row', cv), Math.max(1, Math.round(w / 260)), G + 16 - y0, K, f, FD.row);
+    let i = seed; for (let x = 30 + r() * 40; x < w; x += 168 + r() * 60, i++) { if (free(x, 80)) paintStall(c, P, x, y0, 0.47 + r() * 0.05, { goods: goods[i % 8], seed: i, roof: roofs[i % 3] }); else if (r() < 0.5) paintLamp(c, P, x, y0, 0.55, i); yield; }
+    paintCrowd(c, P, -10, w, y0 + 12, 0.36, seed + 8, crowd * 1.1); wash(c, P.haze, 0.2, 0.1); })(), off); slices(key, Math.max(1, Math.round(w / 260)), G + 16 - y0, K, f, FD.row);
   }
   // ── the square: trodden snow, ice, pools of light
   {
-    const K = span ? 0.64 : 1, y0 = G - 16, h = H - y0, [cv, c] = canvas(width * K, h * K); c.scale(K, K); paintSquare(c, P, seed, width, G, y0, o); for (const l of o.lights ?? []) warmLight(c, { x: l.x * K, y: (l.y - y0) * K, r: l.r * K, color: l.color, power: (l.power ?? 0.62) * P.warmth }, 0.5);
-    slices(texture('ground', cv), Math.max(1, Math.round(width / 240)), y0, K, 1, FD.ground);
+    const K = span ? 0.64 : 1, y0 = G - 16, h = H - y0, [key, c, off] = blank('ground', width * K, h * K), lights = o.lights ?? []; later(key, (function* () { c.scale(K, K); yield* paintSquare(c, P, seed, width, G, y0, o); for (const l of lights) warmLight(c, { x: l.x * K, y: (l.y - y0) * K, r: l.r * K, color: l.color, power: (l.power ?? 0.62) * P.warmth }, 0.5); })(), off);
+    slices(key, Math.max(1, Math.round(width / 240)), y0, K, 1, FD.ground);
   }
-  if (o.paint) { const [cv, c] = canvas(width, H); o.paint(c, P); for (const l of o.lights ?? []) warmLight(c, { ...l, power: (l.power ?? 0.62) * 0.6 * P.warmth }, 0.8); F.tinted(scene.add.image(0, 0, texture('set', cv)).setOrigin(0).setDepth(FD.light)); }
+  if (o.paint) { const [key, c, off] = blank('set', width, H), own = o.paint, lights = o.lights ?? []; later(key, (function* () { own(c, P); for (const l of lights) warmLight(c, { ...l, power: (l.power ?? 0.62) * 0.6 * P.warmth }, 0.8); })(), off); F.tinted(scene.add.image(0, 0, key).setOrigin(0).setDepth(FD.light)); }
   // ── garlands swinging overhead: one painted string hung again and again, post to post, in two runs
   const strings = o.garlands ?? 2;
   if (strings > 0) {
-    const w = 640, h = 170, x0 = 20, x1 = 620, [cv, c] = canvas(w, h), bulbs = bulbString(c, P, sagging(x0, 26, x1, 26, 88, 40), { r: 5, step: 30 }), key = texture('string', cv), f = span ? 0.86 : 1, L = 560;
-    addTwinkleTexture(F, 'string', bulbs, w, h, 0.5, 1);
+    const w = 640, h = 170, x0 = 20, x1 = 620, [key, c, off] = blank('string', w, h), f = span ? 0.86 : 1, L = 560, glowKey = addTwinkleTexture(F, 'string', [], w, h, 0.5, 1)[0], [glowOff] = canvas(w * 0.5, h * 0.5);
+    later(key, (function* () { const bulbs = bulbString(c, P, sagging(x0, 26, x1, 26, 88, 40), { r: 5, step: 30 }); paintTwinkle(glowOff, bulbs, 0.5, 1, 0); later(glowKey, [].values(), glowOff); })(), off);
     for (let run = 0; run < strings; run++) {
       const node = (i: number): [number, number] => [-160 - run * 290 + i * L, H * (0.215 + run * 0.105) + ((i + run) % 2 ? 58 : 0)], n = Math.ceil((W + span * f + 200 + run * 290) / L);
       for (let i = 0; i < n; i++) {
@@ -168,25 +183,26 @@ export function addFair(scene: Phaser.Scene, o: FairOpts): Fair {
     }
   }
   if (o.frame !== false) addFrame(scene, F, seed, span);
-  if ((o.snowfall ?? 1) > 0) addFairSnow(scene, o.snowfall ?? 1);
+  if ((o.snowfall ?? 1) > 0) { const d = o.snowfall ?? 1; later('', (function* () { addFairSnow(scene, d); })()); }
+  if (jobs.length) { veil = scene.add.rectangle(0, 0, W, H, (FADE.r << 16) | (FADE.g << 8) | FADE.b).setOrigin(0).setScrollFactor(0).setDepth(1e6); bake(); }
   return F;
 }
 
 /** The snow of the square, painted small and blown up, then broken into brush strokes. c is scaled; y0 = its top in the world. */
-function paintSquare(c: Ctx, P: FairPalette, seed: number, width: number, G: number, y0: number, o: FairOpts): void {
+function* paintSquare(c: Ctx, P: FairPalette, seed: number, width: number, G: number, y0: number, o: FairOpts): Generator<void> {
   const D = H - G, r = rnd(seed + 40), k = 0.2, h = H - y0, [lo, l] = canvas(width * k, h * k), nz = noise1(seed + 9); l.scale(k, k); l.translate(0, -y0);
   const g = l.createLinearGradient(0, G - 16, 0, H); g.addColorStop(0, rgba(mix(P.snow, 0xffc9a0, 0.4))); g.addColorStop(0.2, rgba(P.snow)); g.addColorStop(0.55, rgba(mix(P.snow, P.snowShade, 0.62))); g.addColorStop(1, rgba(mix(P.snowShade, P.snowDeep, 0.85))); l.fillStyle = g; l.fillRect(0, y0, width, h);
-  for (let i = 0; i < 6; i++) { const t = Math.pow((i + 0.5) / 6, 1.3), n = noise1(seed * 5 + i * 13), a = 6 + 26 * t, sc = 130 + 300 * t; for (let x = 0; x < width; x += 10) { const y = G + 22 + D * t + n(x / sc) * a, q = l.createLinearGradient(0, y - a, 0, y + a * 2), lift = clamp(0.5 + n(x / sc + 40) * 0.6); q.addColorStop(0, rgba(P.snowDeep, 0)); q.addColorStop(0.33, rgba(P.snowDeep, 0.26 * (1 - lift * 0.5))); q.addColorStop(0.34, rgba(P.snowLit, (0.5 - t * 0.24) * lift)); q.addColorStop(1, rgba(P.snowLit, 0)); l.fillStyle = q; l.fillRect(x, y - a, 10.6, a * 3); } }
+  for (let i = 0; i < 6; i++) { const t = Math.pow((i + 0.5) / 6, 1.3), n = noise1(seed * 5 + i * 13), a = 6 + 26 * t, sc = 130 + 300 * t; for (let x = 0; x < width; x += 10) { const y = G + 22 + D * t + n(x / sc) * a, q = l.createLinearGradient(0, y - a, 0, y + a * 2), lift = clamp(0.5 + n(x / sc + 40) * 0.6); q.addColorStop(0, rgba(P.snowDeep, 0)); q.addColorStop(0.33, rgba(P.snowDeep, 0.26 * (1 - lift * 0.5))); q.addColorStop(0.34, rgba(P.snowLit, (0.5 - t * 0.24) * lift)); q.addColorStop(1, rgba(P.snowLit, 0)); l.fillStyle = q; l.fillRect(x, y - a, 10.6, a * 3); } yield; }
   if (o.path) for (let x = -10; x < width + 10; x += 5) { const y = o.path(x), q = l.createLinearGradient(0, y - 46, 0, y + 50); q.addColorStop(0, rgba(P.snowDeep, 0)); q.addColorStop(0.22, rgba(P.snowDeep, 0.42)); q.addColorStop(0.6, rgba(P.snowShade, 0.5)); q.addColorStop(0.82, rgba(P.snowLit, 0.4)); q.addColorStop(1, rgba(P.snowLit, 0)); l.fillStyle = q; l.fillRect(x, y - 46, 5.3, 96); }
   c.save(); c.translate(0, -y0); c.beginPath(); c.moveTo(0, H); for (let x = 0; x <= width + 16; x += 16) c.lineTo(x, G + nz(x / 130) * 8); c.lineTo(width + 16, H); c.clip();
   c.imageSmoothingQuality = 'high'; c.drawImage(lo, 0, 0, lo.width, lo.height, 0, y0, width, h);
   c.restore(); c.save();
   // strokes: gouache() samples canvas pixels, so it works in them
-  const K = c.getTransform().a; c.setTransform(1, 0, 0, 1, 0, 0); gouache(c, 0, 0, c.canvas.width, c.canvas.height, { n: Math.round(width * 2.6), size: 24 * K, angle: 0.03, spread: 0.32, jitter: 0.05, alpha: 0.3, seed: seed + 3, aspect: 0.17 }); c.restore();
+  yield; const K = c.getTransform().a; c.setTransform(1, 0, 0, 1, 0, 0); yield* gouacheSteps(c, 0, 0, c.canvas.width, c.canvas.height, { n: Math.round(width * 2.6), size: 24 * K, angle: 0.03, spread: 0.32, jitter: 0.05, alpha: 0.3, seed: seed + 3, aspect: 0.17 }); c.restore();
   c.save(); c.translate(0, -y0);
-  for (const q of o.ice ?? []) paintIce(c, P, q.x, q.y, q.rx, q.ry, seed);
+  yield; for (const q of o.ice ?? []) paintIce(c, P, q.x, q.y, q.rx, q.ry, seed);
   for (let i = 0; i < width / 34; i++) { const t = Math.pow(r(), 1.2), x = r() * width, y = G + 26 + D * t, w = 34 + r() * 90, p: number[] = []; if ((o.ice ?? []).some((q) => Math.hypot((x + w / 2 - q.x) / (q.rx + 60), (y - q.y) / (q.ry + 12)) < 1)) continue; for (let s = 0; s <= 5; s++) p.push(x + (w * s) / 5, y + Math.sin((s / 5) * 3) * -4 + nz(x / 60 + s) * 3); c.fillStyle = rgba(P.snowLit, 0.42 - t * 0.2); taper(c, p, 0.6, 2.4 + t * 1.6); }
-  // the square has been walked all evening
+  yield; // the square has been walked all evening
   const foot = (x: number, y: number, a: number) => { c.fillStyle = rgba(P.snowDeep, 0.4); blob(c, x, y, 9, 3.8, a); c.fillStyle = rgba(P.snowLit, 0.4); blob(c, x + 1, y + 4, 8, 1.4, a); };
   if (o.path) for (let x = 8, s = 0; x < width; x += 20 + r() * 8, s++) foot(x, o.path(x) + (s % 2 ? 9 : -9) + (r() - 0.5) * 9, 0.08);
   for (let j = 0; j < width / 190; j++) { let x = r() * width, y = G + 40 + r() * D * 0.3; const dx = 16 + r() * 5, dy = (r() - 0.4) * 7, n = 8 + r() * 12; for (let i = 0; i < n; i++, x += dx, y += dy) if (y > G + 24 && !(o.ice ?? []).some((q) => Math.hypot((x - q.x) / q.rx, (y - q.y) / q.ry) < 1.12)) foot(x, y + (i % 2 ? 5 : -5), Math.atan2(dy, dx)); }
@@ -204,8 +220,22 @@ export function paintIce(c: Ctx, P: FairPalette, x: number, y: number, rx: numbe
 }
 
 // ───────────────────────────── living light ─────────────────────────────
+function paintTwinkle(cv: HTMLCanvasElement, bulbs: Bulb[], k: number, groups: number, g: number): void { const c = cv.getContext('2d')!; bulbs.forEach((b, i) => { if (i % (groups === 1 ? 2 : groups) === g) glow(c, b.x * k, b.y * k, Math.max(3.2, b.r * 6) * k, mix(b.c, 0xffffff, 0.25), 0.95); }); }
 function addTwinkleTexture(F: Fair, name: string, bulbs: Bulb[], w: number, h: number, k: number, groups: number): string[] {
-  return Array.from({ length: groups }, (_, g) => { const [cv, c] = canvas(w * k, h * k); bulbs.forEach((b, i) => { if (i % (groups === 1 ? 2 : groups) === g) glow(c, b.x * k, b.y * k, Math.max(3.2, b.r * 6) * k, mix(b.c, 0xffffff, 0.25), 0.95); }); return F.texture(`${name}.t${g}`, cv); });
+  return Array.from({ length: groups }, (_, g) => { const [cv] = canvas(w * k, h * k); paintTwinkle(cv, bulbs, k, groups, g); return F.texture(`${name}.t${g}`, cv); });
+}
+/** gouache() a few hundred dabs at a time: the same samples and the same random numbers, so the same picture */
+function* gouacheSteps(c: Ctx, x: number, y: number, w: number, h: number, o: { n: number; size: number; angle?: number; spread?: number; jitter?: number; alpha?: number; seed?: number; aspect?: number }): Generator<void> {
+  const k = 1 / 6, sw = Math.max(2, Math.round(w * k)), sh = Math.max(2, Math.round(h * k)), [, s] = canvas(sw, sh); s.drawImage(c.canvas, x, y, w, h, 0, 0, sw, sh);
+  const d = s.getImageData(0, 0, sw, sh).data, r = rng(o.seed ?? 3), jit = (o.jitter ?? 0.05) * 255; yield;
+  for (let i = 0; i < o.n; i++) {
+    const u = r(), v = r(), q = ((Math.min(sh - 1, (v * sh) | 0)) * sw + Math.min(sw - 1, (u * sw) | 0)) * 4;
+    if (d[q + 3] < 250) continue;
+    const j = (r() - 0.5) * jit, z = o.size * (0.5 + r());
+    c.fillStyle = `rgba(${(d[q] + j) | 0},${(d[q + 1] + j) | 0},${(d[q + 2] + j * 0.7) | 0},${(o.alpha ?? 0.5) * (0.5 + r() * 0.5)})`;
+    blob(c, x + u * w, y + v * h, z, z * (o.aspect ?? 0.26), (o.angle ?? 0) + (r() - 0.5) * (o.spread ?? 0.5));
+    if (i % 400 === 399) yield;
+  }
 }
 /** Baked bulbs come alive: `groups` additive overlays breathing out of step. A thousand lights for two or three quads. (x, y) = where the canvas the bulbs were painted on begins. */
 export function addTwinkle(scene: Phaser.Scene, F: Fair, name: string, bulbs: Bulb[], o: { x: number; y: number; w: number; h: number; s?: number; depth?: number; factor?: number; groups?: number; k?: number; bands?: number }): Phaser.GameObjects.Image[] {
