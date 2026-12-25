@@ -4,22 +4,29 @@ import { LOOK_TEX } from '../../core/look';
 import { H, W } from '../../core/style';
 import { addFolk } from '../../fair/live';
 import type { PersonLook } from '../../fair/people';
-import { addIbex, bakeM, canvas, CLIMBERS, cloudCols, Guide, iceCols, icicles, LAMP_AT, paintCairn, paintGift, paintMast, paintPathLamp, paintPeakFir, paintPennants, paintRefuge, paintScope, paintTinyHut, rnd, settle, stoneCols, type Ctx, type Folk, type Mountain } from '../../mountain';
+import { addIbex, bakeM, canvas, CLIMBERS, cloudCols, Guide, iceCols, icicles, LAMP_AT, paintCairn, paintGift, paintMast, paintPathLamp, paintPennants, paintRefuge, paintScope, paintTinyHut, rnd, settle, stoneCols, type Ctx, type Folk, type Mountain } from '../../mountain';
 import { warmLight } from '../../forest/paint';
+import { paintFir } from '../../fair/fir';
 import { bakeSheep, paintBeacon, paintPole, paintValley } from './art';
 import { DECK, FIRS, HUTS, LAMPS, PADS, ring, ROCKS, WARM, WH, WW } from './data';
 
 /** Everything that stands in the ring of mountains: carved once, then only shifted so that the nearest copy is on the screen. */
 const CELL = 120, TILE = 480, ADD = Phaser.BlendModes.ADD;
+/** the kit's paintPeakFir grows a new fir on every call (~70 ms); a fir standing across several tiles was grown again for each. Same picture, grown once. */
+const peakFir = (firs: Map<number, ReturnType<typeof paintFir>>, c: Ctx, P: Mountain['P'], x: number, y: number, s: number): void => { const k = s; let f = firs.get(k); if (!f) firs.set(k, (f = paintFir(P, { h: 286 * s, seed: 9, dress: 0.55, snow: 1.25, slots: 0 }))); c.drawImage(f.img, x - f.cx, y - f.base); settle(c, P, x, y + 2, 130 * s); };
 type Thing = Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform & Phaser.GameObjects.Components.Visible;
 export const BD = { valley: -700, deckBack: -600, rock: -500, lit: -499, things: 0, balloon: 100, deckFront: 300, fog: 320 } as const;
 export class World {
+  private firs = new Map<number, ReturnType<typeof paintFir>>();
   readonly mini: HTMLCanvasElement; private things: { o: Thing; x: number; w: number }[] = []; private tiles: { a: Phaser.GameObjects.Image; b: Phaser.GameObjects.Image; x: number; y: number; w: number; h: number }[] = []; private cells = new Map<string, [string, string]>(); private pool: Phaser.GameObjects.Image[] = [];
+  /** where the balloon is: the near cloud banks thin out around it so it never vanishes inside */
+  see: { x: number; y: number } | null = null;
   readonly folk: (Folk & { bx: number })[] = []; readonly lampGlow: { im: Phaser.GameObjects.Image; on: number }[] = []; private hutGlow: Phaser.GameObjects.Image[] = []; private panes: Phaser.GameObjects.Image[][] = []; private valley: Phaser.GameObjects.Image[] = []; private sea: Phaser.GameObjects.Image[] = []; private deck: { im: Phaser.GameObjects.Image; x: number; y: number; v: number; front: boolean; a: number }[] = []; private under!: Phaser.GameObjects.Image; private frame = 0; steam!: Phaser.GameObjects.Particles.ParticleEmitter; private cold!: Phaser.GameObjects.Particles.ParticleEmitter; readonly k: number;
   constructor(private s: Phaser.Scene, private M: Mountain, private huts: number[], private lamps: number[]) {
     this.k = quality.level === 2 ? 0.5 : 0.75; const [mv, mc] = canvas(1440, (1440 * WH) / WW); this.mini = mv; const P = M.P, g = new Guide(WW, WH), r = rnd(5);
     M.job(() => { for (const q of ROCKS) { g.rock(q.p); for (let i = 0; i < q.p.length - 4; i += 2) if (r() < 0.4) g.bulge((q.p[i] + q.p[0]) / 2 + 160, q.p[i + 1] + 90, 110, 190, 0.45); } for (const p of PADS) g.snow([p.x0 - 14, p.y, p.x1 + 12, p.y - 1, p.x1 - 6, p.y + 34, p.x0 + 14, p.y + 38]); for (const q of LAMPS) g.snow([q.x - 34, q.y + 26, q.x - 14, q.y + 5, q.x + 14, q.y + 5, q.x + 36, q.y + 28, q.x + 20, q.y + 60, q.x - 20, q.y + 56]); for (const f of FIRS) g.shelf([f.x - 60, f.y + 14, f.x + 46, f.y + 12], 24); g.done(); });
-    ROCKS.forEach((q, qi) => this.rock(q.p, !!q.ice, qi, g, mc)); this.backdrop(P, mc); M.job(() => this.live());
+    for (const fs of new Set([...FIRS.map((f) => f.s), 0.42])) M.job(() => { if (!this.firs.has(fs)) this.firs.set(fs, paintFir(P, { h: 286 * fs, seed: 9, dress: 0.55, snow: 1.25, slots: 0 })); });
+    ROCKS.forEach((q, qi) => this.rock(q.p, !!q.ice, qi, g, mc)); this.backdrop(P, mc); M.job(() => { this.live(); this.firs.clear(); });
   }
   private rock(p: number[], ice: boolean, qi: number, g: Guide, mc: Ctx): void {
     const M = this.M, P = M.P, k = this.k; let x0 = 1e9, x1 = 0, y0 = 1e9; for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); y0 = Math.min(y0, p[i + 1]); } const X0 = Math.floor((x0 - 60) / CELL) * CELL, Y0 = Math.floor((y0 - 190) / CELL) * CELL, Y1 = qi ? 3720 : WH, m = WW / 1440;
@@ -41,11 +48,11 @@ export class World {
       else if (q.id === 'stars') { paintTinyHut(c, P, X, Y, 2.9, lit); paintScope(c, P, 5190, Y, 0.72); }
       else if (q.id === 'twins') { paintTinyHut(c, P, X, Y, 3, lit); paintPennants(c, P, 5930, Y - 116, 6120, Y - 92, 26, 11); }
       else if (q.id === 'radio') { paintTinyHut(c, P, X - 20, Y, 2.6, lit); paintMast(c, P, 412, Y, 0.92); }
-      else { paintTinyHut(c, P, X, Y, 2.4, lit); paintPeakFir(c, P, 7140, Y, 0.42); }
+      else { paintTinyHut(c, P, X, Y, 2.4, lit); peakFir(this.firs, c, P, 7140, Y, 0.42); }
       if (lit) for (let j = 0; j < Math.min(3, this.huts[i]); j++) paintGift(c, P, X + (j - 1) * 21 + (i === 3 ? 74 : -78), Y + 3, 17, 15 + j * 3, P.bulbs[(i + j) % P.bulbs.length], P.goldLit); if (q.id !== 'twins') paintPole(c, P, flag, Y);
     });
     if (on(690, 3950, 300)) { paintPole(c, P, 526, 3955); paintPathLamp(c, P, 826, 3956, 1); paintGift(c, P, 778, 3957, 30, 26, P.red, P.cream); paintGift(c, P, 804, 3959, 20, 30, 0x4a5ac0, P.goldLit); }
-    for (const f of FIRS) if (on(f.x, f.y)) { paintPeakFir(c, P, f.x, f.y + 6, f.s); settle(c, P, f.x, f.y + 6, 90); }
+    for (const f of FIRS) if (on(f.x, f.y)) { peakFir(this.firs, c, P, f.x, f.y + 6, f.s); settle(c, P, f.x, f.y + 6, 90); }
     for (const q of LAMPS) if (on(q.x, q.y)) paintBeacon(c, P, q.x, q.y + 12, 1);
     const r = rnd(Math.round(x + y)); for (const p of PADS) if (p.y > y - 60 && p.y < y + h && p.x1 > x && p.x0 < x + w) icicles(c, r, P, [[p.x0 + 8, p.y + 34], [(p.x0 + p.x1) / 2, p.y + 38], [p.x1 - 30, p.y + 32]], 34, 15);
   }
@@ -83,7 +90,7 @@ export class World {
     // far sea of clouds: slow in both directions. Under the deck it is gone
     const T = 1080, off = ((cx * 0.12 % T) + T) % T, hy = H * 0.98 - cy * 0.15 - 414; this.sea.forEach((im, i) => im.setPosition(i * T - off, hy)); this.under?.setPosition(0, hy + 1146);
     const vis = cy + H > DECK + 100, n0 = Math.floor(cx / T); this.valley.forEach((im, i) => { im.setVisible(vis); const n = n0 + i; im.x = n * T; im.setFlipX(((n % 2) + 2) % 2 > 0); });
-    for (const d of this.deck) { d.x += (d.v + wind(DECK - 60) * 0.12) * dt; const q = ring(mid, d.x), v = Math.abs(q) < W / 2 + 1350 && cy + H > d.y - 500 && cy < d.y + 400; d.im.setVisible(v); if (v) d.im.setPosition(mid + q, d.y + Math.sin(t * 0.3 + d.v) * 8); }
+    for (const d of this.deck) { d.x += (d.v + wind(DECK - 60) * 0.12) * dt; const q = ring(mid, d.x), v = Math.abs(q) < W / 2 + 1350 && cy + H > d.y - 500 && cy < d.y + 400; d.im.setVisible(v); if (v) { d.im.setPosition(mid + q, d.y + Math.sin(t * 0.3 + d.v) * 8); if (d.front) { const e = this.see, k = e ? Phaser.Math.Clamp(1.15 - Math.abs(ring(e.x, d.im.x)) / (d.im.displayWidth * 0.42), 0, 1) * Phaser.Math.Clamp(1.2 - Math.abs(e.y - d.im.y) / 300, 0, 1) : 0; d.a += (1 - 0.62 * k - d.a) * Math.min(1, dt * 3); d.im.setAlpha(d.a); } } }
     for (const [i, l] of this.lampGlow.entries()) { l.im.setAlpha(l.on * (0.62 + 0.1 * Math.sin(t * 2.3 + i))); (l.im.getData('core') as Phaser.GameObjects.Image).setAlpha(l.on); }
     const near = (x: number) => Math.abs(ring(mid, x)) < W / 2 + 260; this.steam.emitting = near(WARM.x) && cy < 3400; this.steam.setPosition(0, 0); this.steam.particleX = this.at(WARM.x, mid); this.steam.particleY = Phaser.Math.Clamp(cy + 100, WARM.y0 + 200, 2700); this.cold.emitting = near(4180) && cy < 2700 && cy + H > 1500; this.cold.particleX = this.at(4180, mid); this.cold.particleY = Phaser.Math.Clamp(cy, 1700, 1900);
   }
