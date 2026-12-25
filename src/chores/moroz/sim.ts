@@ -129,7 +129,7 @@ export class Sim {
   private drop(s: Stroke): void { for (const n of s.nodes) { n.hp = 0; this.dead.push(n); } const i = this.strokes.indexOf(s); if (i >= 0) this.strokes.splice(i, 1); this.support(); }
   turn(): void { const a = this.a; if (a.mode === 'gone' || a.mode === 'happy') return; a.dir = a.head = -a.dir as 1 | -1; this.uturn = 1; a.ver = -1; a.tries = 0; if (a.mode === 'edge' || a.mode === 'blocked') a.mode = 'walk'; }
   /** everything melts, she is back on the last roof */
-  reset(): void { for (const s of [...this.strokes]) if (s !== this.live) this.drop(s); if (!this.done) this.whirl(); }
+  reset(): void { for (const s of [...this.strokes]) if (s !== this.live) this.drop(s); if (!this.live) this.low = this.magic; /* starting over is a clean slate for the thrifty medal */ if (!this.done) this.whirl(); }
   whirl(): void { const a = this.a; if (a.mode === 'gone' || this.done) return; a.mode = 'gone'; a.wait = 1.15; this.say('fall'); }
 
   // ───────────── time ─────────────
@@ -239,7 +239,7 @@ export class Sim {
       const t1 = this.under(a.x + a.dir * 30, feet - 52, feet - 6), t2 = this.under(a.x + a.dir * 50, feet - 58, feet - 6); if (t1 !== null && t2 !== null && Math.abs(t1 - t2) < 13) { a.vy = -Math.sqrt(2 * GRAV * (feet - t1 + 20)); a.vx = a.dir * 125; a.mode = 'air'; a.air = 0.05; a.spring = true; this.say('hop'); return; }
     }
     if (up > f.climb || (steep > f.slide && down > 0 && up < 0) || up < -f.slide) {
-      if (up > f.climb && steep < f.slide + 14) { // too slippery: two brave tries, then she waits for a better idea
+      if (up > f.climb) { // too steep or too slippery: a few brave tries, then she waits for a better idea (and says so)
         if (a.ver !== this.ver) { a.ver = this.ver; a.tries = 0; } if (++a.tries > 3) { a.mode = 'blocked'; this.say('slip'); return; }
       } a.mode = 'slide'; if (up < -f.slide) { a.vx += tx * a.dir * 60; a.vy += ty * a.dir * 60; } this.say('slide'); return;
     }

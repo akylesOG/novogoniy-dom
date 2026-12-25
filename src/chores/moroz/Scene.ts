@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { ghost } from './ghost';
 import { audio, type PlayOpts } from '../../core/audio';
 import { ChoreScene } from '../../core/ChoreScene';
 import { applyCinematicLook } from '../../core/look';
@@ -28,7 +29,7 @@ export const buzz = (p: number | number[]): void => { try { navigator.vibrate?.(
 /** NIGHT OF PRESENTS. Map → a district of four windows → the city glows a little more; when all glows, the flight. */
 export default class MorozScene extends ChoreScene {
   save!: Save; F!: Fair; view: View = 'map'; stage: Stage | null = null; sim: Sim | null = null; frost: FrostView | null = null; hero!: Hero; ded!: Moroz; hud: Hud | null = null; flight: Flight | null = null; mode: 'play' | 'pan' | 'gift' | 'end' | 'idle' = 'idle'; idx = 0; district = 0; speed = 1; readonly Y0 = Y0;
-  private go: Go = {}; private won = new Map<string, number>(); private paid = false; private acc = 0; private ox = 0; private press: { x: number; y: number; t: number; drew: boolean } | null = null; private growT = 0; private quietT = 0; private idleT = 0; private nudge = 0; private raised = false; private run: number[] = []; private gifts: Gift[] = []; private mood: Mood = 'clear'; private slideT = 0; private kind: Kind = 'ice';
+  private go: Go = {}; private won = new Map<string, number>(); private paid = false; private acc = 0; private ox = 0; private press: { x: number; y: number; t: number; drew: boolean } | null = null; private growT = 0; private quietT = 0; private idleT = 0; private nudge = 0; private raised = false; private run: number[] = []; private gifts: Gift[] = []; private mood: Mood = 'clear'; private slideT = 0; private kind: Kind = 'ice'; private teach: (() => void) | null = null;
   constructor() { super('moroz'); }
   init(data?: Go): void { this.go = data ?? {}; if (!this.go.view) { this.won.clear(); this.paid = false; const v = URLQ.get('mz'); if (v) { const l = LEVELS.findIndex((q) => q.id === v); this.go = l >= 0 ? { view: 'run', d: Math.floor(l / 4), l: l % 4 } : { view: v as View, d: Number(URLQ.get('mzd') ?? 0) }; } } }
   protected build(): void {
@@ -61,14 +62,16 @@ export default class MorozScene extends ChoreScene {
   private clockAt(): number { return this.view === 'sky' ? 0.4 : Math.min(1, (this.district * 4 + this.idx) / 24); }
   private get level(): LevelDef { return this.view === 'sky' ? SKY : DISTRICTS[this.district].levels[this.idx]; }
   private open(ox: number): void { const l = this.level; this.ox = ox; this.stage = new Stage(this, this.F, l, ox, has(this.save, l.id, BIT.gift)); this.start(); }
-  private start(): void { const l = this.level; this.sim = new Sim(l, { gift: this.gifts[this.idx], mood: this.mood, seed: seedOf(l) + 7 }); this.hero.give(this.sim.gift); this.hero.hidden = false; this.idleT = 0; this.nudge = 0; this.press = null; const key = l.sky ? 'h.sky' : l.hint; if (key && (this.mood === 'clear' || this.idx)) this.setHint(this.tt(key)); }
+  private start(): void { const l = this.level; this.sim = new Sim(l, { gift: this.gifts[this.idx], mood: this.mood, seed: seedOf(l) + 7 }); this.hero.give(this.sim.gift); this.hero.hidden = false; this.idleT = 0; this.nudge = 0; this.press = null; const key = l.sky ? 'h.sky' : l.hint; if (key && (this.mood === 'clear' || this.idx)) this.setHint(this.tt(key)); this.teach?.(); this.teach = null; if (!l.sky && (l.id === 'b1' || l.id === 'b2') && !this.save.m[l.id]) this.time.delayedCall(1200, () => this.show()); }
+  /** the first two windows: a ghost finger draws the bridge from her roof to the window */
+  private show(): void { const l = this.level, s = this.sim; if (!s || s.strokes.length || this.mode !== 'play' || this.teach) return; const a = l.roofs[0], b = l.roofs[l.goal.roof], x = this.ox; this.teach = ghost(this, [[x + a.x1 - 30, Y0 + a.y - 6], [x + (a.x1 + b.x0) / 2, Y0 + (a.y + b.y) / 2 + 14], [x + b.x0 + 30, Y0 + b.y - 6]], 1500); }
   private hint(k: string, ms: number): void { this.setHint(this.tt(k)); this.time.delayedCall(ms, () => { if (this.mode === 'play' && this.sim) this.setHint(this.tt(this.level.sky ? 'h.sky' : this.level.hint ?? 'h.draw')); }); }
 
   // ───────────── one finger ─────────────
   private down(p: Phaser.Input.Pointer): void { if (this.flight) { this.flight.down(p.x, p.y); return; } if (this.mode !== 'play' || this.hud?.hit(p.x, p.y) || (p.x < this.rows.left + 100 && p.y < this.rows.top + 90)) return; this.press = { x: p.x, y: p.y, t: this.time.now, drew: false }; }
   private move(p: Phaser.Input.Pointer): void {
     if (this.flight) { if (p.isDown) this.flight.down(p.x, p.y); return; } if (!p.isDown || this.mode !== 'play' || !this.sim) return; if (!this.press) { this.press = { x: p.x, y: p.y, t: this.time.now, drew: false }; return; }
-    const q = this.press; if (!q.drew) { if (Math.hypot(p.x - q.x, p.y - q.y) < 15) return; if (q.x < 205 && q.y > H - 270) return; q.drew = true; if (!this.sim.begin(this.kind, q.x, q.y - Y0)) { this.sfx('wrong', { volume: 0.35 }); if (this.sim.magic < 20) this.hint('h.melt', 2400); return; } this.lift(true); buzz(6); }
+    const q = this.press; if (!q.drew) { if (Math.hypot(p.x - q.x, p.y - q.y) < 15) return; if (q.x < 205 && q.y > H - 270) return; q.drew = true; if (!this.sim.begin(this.kind, q.x, q.y - Y0)) { this.sfx('wrong', { volume: 0.35 }); if (this.sim.magic < 20) this.hint('h.melt', 2400); return; } this.lift(true); buzz(6); this.teach?.(); this.teach = null; }
     this.sim.move(p.x, p.y - Y0);
   }
   private up(p: Phaser.Input.Pointer): void {
@@ -98,7 +101,7 @@ export default class MorozScene extends ChoreScene {
       case 'star': S('sparkle'); S('ding', { pitch: 1.3 }); buzz(15); this.chat('star'); break; case 'secret': S('chime'); this.chat('secret'); break; case 'topple': S('drop'); S('splat', { volume: 0.4 }); this.chat('topple'); break; case 'catEye': S('mz.purr', { pitch: 1.4 }); this.chat('catEye'); break; case 'catWake': S('mz.meow'); this.chat('catWake'); break;
       case 'bell': S('mz.bell'); buzz(25); this.chat('bell'); break; case 'freeze': S('mz.set', { pitch: 1.3 }); S('mz.creak', { pitch: 1.5, volume: 0.5 }); break; case 'ledge': S('mz.creak', { pitch: 0.6 }); break; case 'pile': S('mz.poof'); buzz(35); this.chat('pile'); this.cameras.main.shake(160, 0.004); break;
       case 'hop': S('whoosh', { volume: 0.22, pitch: 1.4 }); if (e.v === 1) { S('mz.meow', { volume: 0.55, pitch: 1.25 }); this.chance('g.mew', 'm.mew', 0.35); } break; case 'steam': S('mz.steam'); this.chat('steam'); break; case 'water': S('mz.splash', { volume: e.v ? 0.9 : 0.35 }); if (!e.v) this.chance('g.water', '', 0.5); break; case 'gust': S('mz.wind'); this.chat('gust'); break;
-      case 'rev': case 'revHome': S('mz.squeeze', { pitch: e.e === 'rev' ? 1 : 1.33 }); this.time.delayedCall(260, () => S('mz.squeeze', { pitch: 1.5 })); this.chat(e.e); break; case 'ballLost': this.chat('ballLost'); S('mz.poof', { volume: 0.5 }); break; case 'edge': case 'slip': case 'blocked': this.chat(e.e); break; case 'deliver': this.deliver(); break; default: break; }
+      case 'rev': case 'revHome': S('mz.squeeze', { pitch: e.e === 'rev' ? 1 : 1.33 }); this.time.delayedCall(260, () => S('mz.squeeze', { pitch: 1.5 })); this.chat(e.e); break; case 'ballLost': this.chat('ballLost'); S('mz.poof', { volume: 0.5 }); break; case 'slip': this.chat(e.e); this.hint('h.steep', 3600); this.frost?.sparkle(e.x, e.y, 14, 'fluff'); break; case 'edge': case 'blocked': this.chat(e.e); break; case 'deliver': this.deliver(); break; default: break; }
   }
   private chance(a: string, b: string, p: number): void { if (this.quietT <= 0 && Math.random() < p && this.talk(a, a[0] as 'm' | 'g') && b) this.time.delayedCall(1500, () => { if (this.mode === 'play') this.talk(b, b[0] as 'm' | 'g', true); }); }
   private deliver(): void {
@@ -128,7 +131,7 @@ export default class MorozScene extends ChoreScene {
     this.hero.update(s, this.ox, Y0, dt); this.follow(); this.stage.update(s, dt); f.update(s, s.a.x); this.hud?.update(s.magic, s.d.magic, s.d.par, s.low);
     const l = s.drawing; if (l) { const n = l.nodes[l.nodes.length - 1], c = this.ded.crystal(), sx = this.cameras.main.scrollX; if ((this.growT -= dt) < 0) { this.growT = 0.085; const m = l.nodes.length; if (m !== this.lastN) { this.sfx('mz.grow', { pitch: 0.7 * semi(Math.round((640 - n.y) / 52)), volume: 0.75 }); f.sparkle(n.x, n.y, 1, l.k); this.lastN = m; } const q = Math.random(); f.sparkle(c.x + sx - this.ox + (n.x + this.ox - sx - c.x) * q, c.y - Y0 + (n.y + Y0 - c.y) * q - Math.sin(q * 3.14) * 60, 1, l.k); } }
     if (this.raised && !s.drawing) this.lift(false); if (s.a.mode === 'slide' && (this.slideT -= dt) < 0) { this.slideT = 0.24; const v = Math.hypot(s.a.vx, s.a.vy); if (v > 90) this.sfx('mz.slide', { volume: Math.min(1, v / 420), pitch: 0.8 + v / 900 }); f.sparkle(s.a.x, s.a.y + 14, v > 220 ? 3 : 1, 'ice'); }
-    if (this.mode === 'play') { const wait = (s.a.mode === 'edge' || s.a.mode === 'blocked') && !s.drawing; this.idleT = wait ? this.idleT + dt : Math.max(0, this.idleT - dt * 2); if (this.idleT > 11) { this.idleT = 0; this.nudge++; if (this.level.sky) this.chance('g.doodle', 'm.doodle', 1); else if (s.strokes.length && this.nudge > 1) this.hint(this.nudge % 2 ? 'h.reset' : 'h.turn', 4200); else this.chance('g.idle', 'm.idle', 1); } if (this.level.sky && Math.random() < dt * 0.06) this.chance('g.doodle', 'm.doodle', 1); }
+    if (this.mode === 'play') { const wait = (s.a.mode === 'edge' || s.a.mode === 'blocked') && !s.drawing; this.idleT = wait ? this.idleT + dt : Math.max(0, this.idleT - dt * 2); if (this.idleT > 7) { this.idleT = 0; this.nudge++; if (this.level.sky) this.chance('g.doodle', 'm.doodle', 1); else if (s.strokes.length) this.hint(this.nudge % 2 ? 'h.reset' : 'h.turn', 4200); else this.chance('g.idle', 'm.idle', 1); } if (this.level.sky && Math.random() < dt * 0.06) this.chance('g.doodle', 'm.doodle', 1); }
   }
   private lastN = 0; private bub: { c: Phaser.GameObjects.Container; x: number; y: number } | null = null;
   /** her words run along with her */
