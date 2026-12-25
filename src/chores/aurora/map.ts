@@ -1,0 +1,50 @@
+import Phaser from 'phaser';
+import { audio } from '../../core/audio';
+import { FONT_TITLE, FONT_UI, H, W } from '../../core/style';
+import { bakeM, blob, glow, iceButton, icePanel, rgba, type Mountain } from '../../mountain';
+import { paintIcon } from './beings';
+import { ALL_FOUND, BEINGS, DYES, dyesOf, FREE, found, isOpen, NIGHTS, WONDERS, type BeingId, type SkySave, type WonderId } from './data';
+import { orbKey } from './world';
+
+type TT = (k: string, v?: Record<string, string | number>) => string;
+/** the seven stars of the Dipper are the nights; the last one is the free sky */
+const AT: [number, number][] = [[92, 0.265], [214, 0.232], [326, 0.285], [430, 0.335], [452, 0.445], [614, 0.455], [634, 0.32]];
+/** Chooser: a constellation over the summit, a card for the chosen night, the book of the sky. */
+export class SkyMap {
+  sel = 0; btn: Record<string, [number, number]> = {}; book = false; page = ''; private card: Phaser.GameObjects.GameObject[] = []; private bookObj: Phaser.GameObjects.GameObject[] = []; private ringIm: Phaser.GameObjects.Image; private note: Phaser.GameObjects.GameObject[] = [];
+  constructor(private s: Phaser.Scene, private M: Mountain, private sv: SkySave, private tt: TT, private rows: { top: number; bottom: number }, private go: (n: number) => void, private hint: (t: string) => void, private open: boolean, sel?: number) {
+    [...AT, AT[3]].forEach(([x, y], i, L) => { if (!i) return; const [a, b] = L[i - 1]; s.add.image(a, b * H, 'px').setOrigin(0, 0.5).setBlendMode(Phaser.BlendModes.ADD).setDisplaySize(Math.hypot(x - a, (y - b) * H), 4).setRotation(Math.atan2((y - b) * H, x - a)).setTint(0xbfdcff).setAlpha(0.45).setDepth(-450); });
+    this.ringIm = s.add.image(0, 0, 'glow').setBlendMode(Phaser.BlendModes.ADD).setDepth(-449).setTint(0xffe2a0).setScale(1.7); s.tweens.add({ targets: this.ringIm, scale: 2.1, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    AT.forEach(([x, ky], i) => { const y = ky * H, on = this.can(i), st = sv.nights[i] ?? 0, im = s.add.image(x, y, 'star').setDepth(-447).setScale(on ? 0.98 : 0.6).setTint(on ? (i === FREE ? 0xaef4ff : st ? 0xffd270 : 0xffffff) : 0x6a80b8), hl = s.add.image(x, y, 'glow').setBlendMode(Phaser.BlendModes.ADD).setDepth(-448).setTint(st ? 0xffc860 : 0xbfdcff).setAlpha(on ? 0.7 : 0.15).setScale(0.95); s.tweens.add({ targets: hl, alpha: '*=0.6', duration: 900 + i * 130, yoyo: true, repeat: -1 }); const z = s.add.zone(x, y, 104, 124).setInteractive({ useHandCursor: true }); z.on('pointerdown', () => { if (this.book) return; if (!on) { audio.play('tap'); hint(tt('map.locked')); s.tweens.add({ targets: im, angle: { from: -14, to: 0 }, duration: 500, ease: 'Elastic.easeOut' }); return; } audio.play('star', { volume: 0.5, pitch: 0.9 + i * 0.09 }); this.pick(i); }); this.btn['n' + i] = [x, y]; for (let k = 0; k < st; k++) s.add.image(x + (k - (st - 1) / 2) * 24, y + 48, 'star').setScale(0.3).setTint(0xffd270).setDepth(-447); });
+    let next = [0, 1, 2, 3, 4, 5].find((i) => this.can(i) && !sv.nights[i]) ?? FREE; if (sel !== undefined && this.can(sel) && next === FREE) next = sel; this.pick(next);
+    const by = rows.bottom - 46; iceButton(s, M.P, W / 2 + 40, by, `${tt('map.book')}  ${found(sv)}/${ALL_FOUND}`, () => this.openBook(), { size: 27, quiet: true }); this.btn.book = [W / 2 + 40, by];
+  }
+  private can(i: number): boolean { return this.open || isOpen(this.sv, i); }
+  private icon(id: BeingId): string { return bakeM(this.M, this.s, 'icon.' + id, 100, 100, (c) => paintIcon(c, this.M.P, id), 1.3); }
+  private text(x: number, y: number, t: string, size: number, col = '#eef7ff', w = 540, f = FONT_UI): Phaser.GameObjects.Text { return this.s.add.text(x, y, t, { fontFamily: f, fontSize: `${size}px`, fontStyle: f === FONT_UI ? 'bold' : '', color: col, align: 'center', wordWrap: { width: w } }).setOrigin(0.5); }
+  pick(i: number): void {
+    this.sel = i; this.card.forEach((o) => o.destroy()); const s = this.s, P = this.M.P, cy = Math.min(H * 0.685, this.rows.bottom - 330), c: Phaser.GameObjects.GameObject[] = [icePanel(s, P, W / 2, cy, 600, 330)]; this.ringIm.setPosition(AT[i][0], AT[i][1] * H); c.push(this.text(W / 2, cy - 112, this.tt('n.' + i), 58, '#ffffff', 540, FONT_TITLE));
+    if (i === FREE) c.push(this.text(W / 2, cy - 22, this.tt('map.free'), 28)); else { c.push(this.text(W / 2, cy - 58, this.tt('map.sleep'), 25, '#bcd4f8')); NIGHTS[i].cast.forEach((w, k) => { const known = !!this.sv.met[w.id], im = s.add.image(W / 2 + (k - 1) * 128, cy + 6, this.icon(w.id)).setScale(0.88 / 1.3); if (!known) im.setTint(0x86a0e8).setAlpha(0.8); c.push(im); }); }
+    const b = iceButton(s, P, W / 2, cy + 112, this.tt('map.play'), () => { if (!this.book) this.go(i); }, { size: 34, minW: 280 }); this.btn.play = [W / 2, cy + 112]; c.forEach((o) => (o as Phaser.GameObjects.Image).setDepth(1000)); b.setDepth(1001); this.card = [...c, b]; for (const o of this.card) { const q = o as Phaser.GameObjects.Image, y = q.y; q.setAlpha(0).setY(y + 18); s.tweens.add({ targets: q, alpha: (q.isTinted && q.texture?.key.includes('icon')) ? 0.8 : 1, y, duration: 260, ease: 'Cubic.easeOut' }); }
+  }
+  // ───────────── the book ─────────────
+  openBook(): void {
+    if (this.book) return; this.book = true; this.hint(''); const s = this.s, P = this.M.P, tt = this.tt, h = Math.min(900, H - this.rows.top - 170), cy = this.rows.top + 96 + h / 2, T = cy - h / 2, o = this.bookObj, shade = s.add.rectangle(W / 2, H / 2, W, H, 0x040a22, 0.6).setInteractive().setDepth(1890); o.push(shade, icePanel(s, P, W / 2, cy, 668, h).setDepth(1900)); o.push(this.text(W / 2, T + 54, tt('book.title'), 60, '#ffffff', 600, FONT_TITLE).setDepth(1901)); const own = dyesOf(this.sv), y0 = T + 152, dy = Math.min(126, (h - 330) / 4), r = Math.min(56, dy * 0.47);
+    const cell = (k: string, x: number, y: number, tex: string, on: boolean, sc: number) => { const bg = s.add.graphics({ x, y }).setDepth(1901); bg.fillStyle(0x0a1a48, 0.85).fillCircle(0, 0, r).lineStyle(2.5, on ? 0xffd98a : 0x5a78b8, on ? 0.9 : 0.6).strokeCircle(0, 0, r); const im = s.add.image(x, y, tex).setDepth(1902).setScale(sc * (r / 56)); if (!on) im.setTint(0x3f5aa8).setAlpha(0.9); const z = s.add.zone(x, y, 116, Math.max(92, dy)).setDepth(1903).setInteractive({ useHandCursor: true }); z.on('pointerdown', () => { audio.play('tap'); this.read(k, T + h - 118); s.tweens.add({ targets: im, scale: { from: sc * 1.3 * (r / 56), to: sc * (r / 56) }, duration: 300 }); }); o.push(bg, im, z); this.btn['b.' + k] = [x, y]; };
+    BEINGS.forEach((id, i) => cell('b.' + id, W / 2 + ((i % 4) - 1.5) * 146, y0 + Math.floor(i / 4) * dy, this.icon(id), !!this.sv.met[id], 0.88 / 1.3)); WONDERS.forEach((id, i) => cell('w.' + id, W / 2 + (i - 2) * 124, y0 + dy * 2, bakeM(this.M, s, 'won.' + id, 100, 100, (c) => paintWonder(c, id), 1.3), !!this.sv.wonders[id], 0.88 / 1.3)); DYES.forEach((id, i) => cell('d.' + id, W / 2 + (i - 2) * 124, y0 + dy * 3, orbKey(s, this.M, id), own.includes(id), 0.8)); this.read('', T + h - 118);
+  }
+  private read(k: string, y: number): void {
+    this.page = k; this.note.forEach((q) => q.destroy()); const tt = this.tt; let a = '', b = tt('book.hint'); const id = k.slice(2);
+    if (k.startsWith('b.')) { const n = Math.min(3, this.sv.met[id as BeingId] ?? 0); if (n) { a = tt('b.' + id); b = tt(`s.${id}.${n}`) + (n < 3 ? '\n' + tt('book.more') : ''); } else b = tt('book.unknown'); } else if (k.startsWith('w.')) { const n = this.sv.wonders[id as WonderId]; a = n ? tt('w.' + id) : '???'; b = tt((n ? 'ws.' : 'wh.') + id); } else if (k.startsWith('d.')) { const n = dyesOf(this.sv).includes(id as (typeof DYES)[number]); a = n ? tt('c.' + id) : '???'; if (n) a = a[0].toUpperCase() + a.slice(1); b = n ? tt('d.' + id) : tt('dh'); }
+    this.note = [this.text(W / 2, y - 62, a, 33, '#ffe9a8', 600).setDepth(1902), this.text(W / 2, y + 20, b, 26, '#eef7ff', 600).setDepth(1902)]; }
+  /** ← closes the book first */
+  close(): boolean { if (!this.book) return false; this.book = false; this.bookObj.forEach((q) => q.destroy()); this.bookObj = []; this.note.forEach((q) => q.destroy()); this.note = []; return true; }
+}
+function paintWonder(c: CanvasRenderingContext2D, id: WonderId): void {
+  c.lineCap = 'round'; const star = (x: number, y: number, r: number) => { glow(c, x, y, r * 4, 0xfff0b0, 0.9); c.fillStyle = '#fff'; c.beginPath(); for (let i = 0; i < 10; i++) { const a = (i / 10) * 6.283 - 1.57, q = i % 2 ? r * 0.45 : r; c.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } c.fill(); };
+  if (id === 'meteor') { for (let i = 0; i < 5; i++) { c.strokeStyle = rgba(0xffd070, 0.2 + i * 0.13); c.lineWidth = 13 - i * 2; c.beginPath(); c.moveTo(22 + i * 3, 24 + i * 2); c.lineTo(66, 62); c.stroke(); } star(68, 64, 13); }
+  else if (id === 'steve') { for (let i = 0; i < 26; i++) { const x = 12 + i * 3, y = 62 - Math.sin((i / 25) * 3) * 16; c.strokeStyle = rgba(i % 4 < 2 ? 0x9dffb0 : 0xe8b8ff, 0.8); c.lineWidth = 2.6; c.beginPath(); c.moveTo(x, y); c.lineTo(x + 2, y - 26); c.stroke(); } c.fillStyle = '#fff'; blob(c, 42, 38, 4.4, 5); blob(c, 60, 38, 4.4, 5); c.fillStyle = '#1a1040'; blob(c, 43, 39, 2.2, 2.8); blob(c, 61, 39, 2.2, 2.8); }
+  else if (id === 'seam') { for (const [a, b, k] of [[0x1ee07c, 26, 1], [0xf23a58, 74, -1]] as const) { c.strokeStyle = rgba(a, 0.9); c.lineWidth = 9; c.beginPath(); c.moveTo(16, b); c.quadraticCurveTo(50, 50 - k * 4, 84, 100 - b); c.stroke(); } glow(c, 50, 50, 30, 0xffc040, 1); star(50, 50, 9); }
+  else if (id === 'halo') { c.fillStyle = '#eef2ff'; blob(c, 50, 50, 15, 15); glow(c, 50, 50, 34, 0xbfd0ff, 0.7); c.strokeStyle = 'rgba(200,230,255,0.9)'; c.lineWidth = 4; c.beginPath(); c.arc(50, 50, 32, 0, 6.3); c.stroke(); }
+  else { for (let i = 0; i < 16; i++) { const a = (i / 16) * 6.283; c.strokeStyle = rgba([0x1ee07c, 0x9a5cff, 0xf23a58, 0x4ccfff][i % 4], 0.9); c.lineWidth = 4; c.beginPath(); c.moveTo(50 + Math.cos(a) * 12, 50 + Math.sin(a) * 12); c.lineTo(50 + Math.cos(a) * 38, 50 + Math.sin(a) * 38); c.stroke(); } glow(c, 50, 50, 22, 0xffffff, 1); }
+}
