@@ -101,8 +101,8 @@ export class Show {
     if (free) { const w = this.nearest()?.who; if (w && w !== 'P' && w !== 'H') this.run(IMPROV[w][q].split(';'), ''); return; }
     this.reply(q, lag / 1000 + 0.12);
   }
-  private reply(q: Gest, after: number): void { this.e.hint(''); for (const p of this.cast.values()) if (p.lurk) { p.lurk = false; p.hid = false; } const s = answer(this.at(this.beat), q).split(';').map((x) => x.trim()), last = s.pop()!; this.run([`w:${after}`, ...s], last); }
-  private unlock(): void { this.state = 'open'; this.openT = 0; }
+  private reply(q: Gest, after: number): void { this.e.hint(''); this.e.booth.wave = 0; for (const p of this.cast.values()) if (p.lurk) { p.lurk = false; p.hid = false; } const s = answer(this.at(this.beat), q).split(';').map((x) => x.trim()), last = s.pop()!; this.run([`w:${after}`, ...s], last); }
+  private unlock(): void { this.state = 'open'; this.openT = 0; this.e.booth.wave = 0; }
 
   // ── the last bow: everybody copies you, a beat late
   private finale(end: string): void {
@@ -115,7 +115,7 @@ export class Show {
     this.t += dt; const h = this.hero, g = this.g, z = g.z; this.limp = Math.max(0, this.limp - dt); if (this.limp > 0 && this.limp < 0.9 && h.body.vy < -300) this.limp = 0;
     // the partner's lines
     this.wait -= dt; let guard = 0; while (this.state === 'run' && this.wait <= 0 && guard++ < 9) { const s = this.queue.shift(); if (s === undefined) { if (this.then === 'open') this.unlock(); else if (this.then.startsWith('>')) this.jump(this.then.slice(1)); else if (this.mode === 'free') { this.state = 'run'; this.wait = 0; } break; } this.wait = this.step(s); }
-    if (this.state === 'open') { const o = this.openT; this.openT += dt; if (o < 6 && this.openT >= 6) this.e.hint(this.e.tt('tip')); if (this.openT > 15) this.reply('still', 0.1); }
+    if (this.state === 'open') { const o = this.openT; this.openT += dt; if (o < 6 && this.openT >= 6) { this.e.hint(this.e.tt('tip')); this.e.booth.wave = 1; } if (this.openT > 12) this.reply('still', 0.1); }
     if (this.state === 'end') { const o = this.endT; this.endT += dt; if (o < 7.4 && this.endT >= 7.4) { this.e.hint(''); this.e.booth.curtains(false, 900 / this.speed, true, () => this.onEnd?.(this.end)); } }
     if (this.mode === 'free') { this.nextProp -= dt; if (this.nextProp < 0) { this.nextProp = 7 + Math.random() * 6; if (this.things.list.length < 6) { const k = ['pan', 'pillow', 'fish', 'sausage', 'bublik', 'bublik', 'snowball', 'boot', 'bucket', 'beard', 'ball', 'star', 'tophat', 'kokoshnik'][Math.floor(Math.random() * 14)]; this.things.add(k, g.L + 60 + Math.random() * (g.R - g.L - 120), g.top + 40, 0, 40); audio.play('pp.swish', { volume: 0.4 }); } } }
     if (this.house.tick(dt, this.state === 'open')) { this.e.crowd.shout('rain'); for (let i = 0; i < 9; i++) this.e.s.time.delayedCall(i * 130, () => { if (this.mode !== 'idle') this.things.add('bublik', i % 3 ? g.L + 50 + Math.random() * (g.R - g.L - 100) : h.x + (Math.random() - 0.5) * 60, g.top + 20, 0, 120); }); }
