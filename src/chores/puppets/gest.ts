@@ -24,7 +24,7 @@ export class Hand {
     this.extreme(this.ex, x, this.tx, t, 12); this.extreme(this.ey, y, this.ty, t, 11);
     if (l > 5) { const a = Math.atan2(dy, dx); if (this.lastA !== null) { let d = a - this.lastA; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI; if (Math.abs(d) < 1.5) this.spin += d; else this.spin *= 0.3; } this.lastA = a; } this.spin *= Math.exp(-(t - p.t) * 0.55);
     // sudden vertical moves: distance covered in the last fifth of a second
-    let q = this.s[0]; for (const s of this.s) if (t - s.t > 0.2) q = s; else break; const jy = y - q.y, jx = Math.abs(x - q.x), wide = this.tx.filter((k) => t - k.t < 2.8 && k.amp > 95), fast = this.tx.filter((k) => t - k.t < 0.95 && k.amp > 13), small = this.ty.filter((k) => t - k.t < 1.35 && k.amp > 11 && k.amp < 175);
+    let q = this.s[0]; for (const s of this.s) if (t - s.t > 0.2) q = s; else break; const jy = y - q.y, jx = Math.abs(x - q.x), wide = this.tx.filter((k) => t - k.t < 2.8 && k.amp > 95), fast = this.tx.filter((k) => t - k.t < 0.95 && k.amp > 13), small = this.ty.filter((k) => t - k.t < 1.35 && k.amp > 11 && k.amp < 260);
     const sway = Math.max(0, ...fast.map((k) => k.amp)), bob = Math.max(0, ...small.map((k) => k.amp)); let g: Gest | null = null;
     if (Math.abs(this.spin) > 5.2) g = this.fire('dance', t);
     if (!g && fast.length >= 4 && sway > bob * 0.8) g = this.fire(sway > 190 ? 'dance' : 'shake', t);
