@@ -32,7 +32,7 @@ export class Listener {
     this.age += dt; const c = this.c, playing = M.wind > 0.25, base = c.floor; let dance = 0, bob = 0;
     if (this.st === 'come') { const d = this.slotX - this.x; this.x += Math.sign(d) * Math.min(Math.abs(d), 150 * dt); if (Math.abs(d) < 2) { this.st = this.g ? 'listen' : 'ask'; this.age = 0; } }
     else if (this.st === 'go') { this.x += this.side * (this.happy ? 130 : 170) * dt; }
-    else if (this.st === 'ask') { this.setWish('ask'); if (this.age % 2.6 < dt && this.age > 1) this.hop = 0.45; /* a little bounce: «come, touch me» */ }
+    else if (this.st === 'ask') { this.setWish('ask'); if (this.age % 2.6 < dt && this.age > 1) this.hop = 0.75; /* a little bounce: «come, touch me» */ }
     else if (this.st === 'listen' && this.g && !frozen) {
       const f = suits(this.g, M.bpm, M.stops, M.drum, M.have); this.fit += ((playing ? f.fit : 0.4) - this.fit) * (1 - Math.exp(-dt / 0.5));
       const k = this.fit - 0.6; this.m = clamp(this.m + (playing ? (k > 0 ? k * 0.26 : k * 0.12 * c.patience) : -0.012) * dt * c.speed); this.wish = playing ? f.wish : { kind: 'play' }; this.wishT += dt;
