@@ -24,8 +24,9 @@ export const guest = (id: string): Guest => GUESTS.find((g) => g.id === id)!;
 export type Wish = { kind: 'slow' | 'fast' | 'play' } | { kind: 'off' | 'on'; stop: Stop } | { kind: 'mood'; mood: Mood } | null;
 export interface Fit { fit: number; wish: Wish }
 /** how well this music suits this person, and what would help most */
-export function suits(g: Guest, bpm: number, stops: Stops, d: Drum): Fit {
-  const off = bpm < g.lo ? g.lo - bpm : bpm > g.hi ? bpm - g.hi : 0, tempo = Math.max(0, 1 - off / 38), likes = g.like.filter((s) => stops[s]).length / g.like.length, bad = g.hate.find((s) => stops[s]), sound = Math.max(0, 0.35 + 0.65 * likes - (bad ? 0.75 : 0)), mood = d.own ? 0.9 : g.mood.includes(d.mood) ? 1 : 0.35;
-  const loss: [number, Wish][] = [[(1 - tempo) * 0.42, { kind: bpm < g.lo ? 'fast' : 'slow' }], [(1 - sound) * 0.33, bad ? { kind: 'off', stop: bad } : { kind: 'on', stop: g.like.find((s) => !stops[s]) ?? g.like[0] }], [(1 - mood) * 0.25, { kind: 'mood', mood: g.mood[0] }]]; loss.sort((a, b) => b[0] - a[0]);
+/** `have`: moods of the drums the player owns; nobody asks for a tune that cannot be played yet */
+export function suits(g: Guest, bpm: number, stops: Stops, d: Drum, have?: readonly Mood[]): Fit {
+  const off = bpm < g.lo ? g.lo - bpm : bpm > g.hi ? bpm - g.hi : 0, tempo = Math.max(0, 1 - off / 38), likes = g.like.filter((s) => stops[s]).length / g.like.length, bad = g.hate.find((s) => stops[s]), sound = Math.max(0, 0.35 + 0.65 * likes - (bad ? 0.75 : 0)), mood = d.own ? 0.9 : g.mood.includes(d.mood) ? 1 : have && !g.mood.some((m) => have.includes(m)) ? 0.8 : 0.35, ask = have ? g.mood.find((m) => have.includes(m)) ?? g.mood[0] : g.mood[0];
+  const loss: [number, Wish][] = [[(1 - tempo) * 0.42, { kind: bpm < g.lo ? 'fast' : 'slow' }], [(1 - sound) * 0.33, bad ? { kind: 'off', stop: bad } : { kind: 'on', stop: g.like.find((s) => !stops[s]) ?? g.like[0] }], [(1 - mood) * 0.25, { kind: 'mood', mood: ask }]]; loss.sort((a, b) => b[0] - a[0]);
   return { fit: 0.55 * (0.42 * tempo + 0.33 * sound + 0.25 * mood) + 0.45 * Math.min(tempo, sound, mood), wish: loss[0][0] > 0.09 ? loss[0][1] : null };
 }

@@ -2,40 +2,40 @@ import Phaser from 'phaser';
 import { H, W } from '../../core/style';
 import { PERSON, clamp, lerp, personStamp, say, type Fair, type PersonLook } from '../../fair';
 import { T } from './art';
-import type { Drum } from './music';
+import type { Drum, Mood } from './music';
 import { ASKER, GUESTS, guest, suits, type Guest, type Wish } from './people';
 import type { Stops } from './voice';
 
 /** THE SQUARE IN FRONT OF THE ORGAN: who stops, what they wish for, how they move. All dancing hangs on the drum's own beat. */
-export interface Music { bpm: number; wind: number; beat: number; bar: number; stops: Stops; drum: Drum; back: boolean }
+export interface Music { /** moods the player can play */ have?: readonly Mood[]; bpm: number; wind: number; beat: number; bar: number; stops: Stops; drum: Drum; back: boolean }
 type State = 'come' | 'listen' | 'joy' | 'go' | 'ring' | 'ask';
 const SLOTS = [112, 280, 446, 612], K = 1.3, BIG = 1.32;
 interface Body { im: Phaser.GameObjects.Image; dx: number; s: number }
 export class Listener {
-  x: number; slot: number; st: State = 'come'; m = 0.3; fit = 0; wish: Wish = null; joyT = 0; age = 0; private wishT = 0; private shown = ''; bodies: Body[] = []; bub: Phaser.GameObjects.Container; private icon; private cross; private heart; private side: number; paid = false; hop = 0; ph = Math.random() * 6; happy = false; y = 0; turn = 0;
+  x: number; slot: number; st: State = 'come'; m = 0.3; fit = 0; wish: Wish = null; joyT = 0; age = 0; private wishT = 0; private shown = ''; /** the wish now drawn over the head */ showing: Wish = null; private bubIm: Phaser.GameObjects.Image; bodies: Body[] = []; bub: Phaser.GameObjects.Container; private icon; private cross; private heart; private side: number; paid = false; hop = 0; ph = Math.random() * 6; happy = false; y = 0; turn = 0;
   constructor(private c: Crowd, readonly g: Guest | null, slot: number) {
     const s = c.scene, looks = g ? g.looks : [ASKER]; this.slot = slot; this.side = slot < 2 ? -1 : 1; this.x = this.side < 0 ? -110 : W + 110; looks.forEach((l, i) => { const kid = (l.size ?? 1) < 0.8; this.bodies.push({ im: s.add.image(0, 0, c.stamp(l)).setOrigin(0.5, PERSON.base / PERSON.h).setDepth(20 + i), dx: looks.length > 1 ? (i ? 46 : -46) : 0, s: (kid ? 1.16 : 0.98) * BIG }); });
-    this.icon = s.add.image(0, -6, T('wish'), 'note').setScale(0.92); this.cross = s.add.image(17, 10, T('wish'), 'cross').setScale(0.5).setVisible(false); this.bub = s.add.container(0, 0, [s.add.image(0, 0, T('bubble')), this.icon, this.cross]).setDepth(400).setScale(0).setBlendMode(Phaser.BlendModes.NORMAL); this.heart = s.add.image(0, 0, T('wish'), 'heart').setDepth(399).setScale(0);
+    this.icon = s.add.image(0, -6, T('wish'), 'note').setScale(0.92); this.cross = s.add.image(17, 10, T('wish'), 'cross').setScale(0.5).setVisible(false); this.bubIm = s.add.image(0, 0, T('bubble')); this.bub = s.add.container(0, 0, [this.bubIm, this.icon, this.cross]).setDepth(400).setScale(0).setBlendMode(Phaser.BlendModes.NORMAL); this.heart = s.add.image(0, 0, T('wish'), 'heart').setDepth(399).setScale(0);
   }
   get slotX(): number { return SLOTS[this.slot]; }
   get headY(): number { return this.y - 282; }
   private setWish(w: Wish | 'joy' | 'ask'): void {
-    const k = w === null ? '' : w === 'joy' ? 'joy' : w === 'ask' ? 'ask' : JSON.stringify(w); if (k === this.shown) return; this.shown = k; const s = this.c.scene; s.tweens.killTweensOf(this.bub);
-    if (!w || w === 'joy') { s.tweens.add({ targets: this.bub, scale: 0, duration: 160 }); return; } this.cross.setVisible(false);
-    if (w === 'ask') this.icon.setTexture(T('wish'), 'note').setScale(1); else if (w.kind === 'mood') this.icon.setTexture(T('wish'), w.mood).setScale(0.92); else if (w.kind === 'on' || w.kind === 'off') { this.icon.setTexture(T('stops'), `${w.stop}.on`).setScale(0.68); this.cross.setTexture(T('wish'), w.kind === 'off' ? 'cross' : 'plus').setScale(w.kind === 'off' ? 0.95 : 0.6).setPosition(w.kind === 'off' ? 0 : 28, w.kind === 'off' ? -6 : 16).setVisible(true); } else this.icon.setTexture(T('wish'), w.kind).setScale(0.92);
+    const k = w === null ? '' : w === 'joy' ? 'joy' : w === 'ask' ? 'ask' : JSON.stringify(w); if (k === this.shown) return; this.shown = k; this.showing = w && w !== 'joy' && w !== 'ask' ? w : null; const s = this.c.scene; s.tweens.killTweensOf(this.bub);
+    if (!w || w === 'joy') { s.tweens.add({ targets: this.bub, scale: 0, duration: 160 }); return; } this.cross.setVisible(false); this.cross.clearTint();
+    if (w === 'ask') this.icon.setTexture(T('wish'), 'note').setScale(1); else if (w.kind === 'mood') { this.icon.setTexture(T('wish'), w.mood).setScale(0.8); this.cross.setTexture(T('wish'), 'note').setScale(0.6).setPosition(26, 14).setTint(0x7a2434).setVisible(true); } else if (w.kind === 'on' || w.kind === 'off') { this.icon.setTexture(T('stops'), `${w.stop}.on`).setScale(0.68); this.cross.setTexture(T('wish'), w.kind === 'off' ? 'cross' : 'plus').setScale(w.kind === 'off' ? 0.95 : 0.6).setPosition(w.kind === 'off' ? 0 : 28, w.kind === 'off' ? -6 : 16).setVisible(true); } else this.icon.setTexture(T('wish'), w.kind).setScale(0.92);
     s.tweens.add({ targets: this.bub, scale: { from: 0.4, to: 0.82 }, duration: 260, ease: 'Back.easeOut' });
   }
-  leave(): void { if (this.st === 'go') return; this.st = 'go'; this.setWish(null); this.side = this.x < W / 2 ? -1 : 1; }
+  leave(): void { if (this.st === 'go') return; this.st = 'go'; this.setWish(null); this.bubIm.clearTint(); this.side = this.x < W / 2 ? -1 : 1; }
   destroy(): void { this.bodies.forEach((b) => b.im.destroy()); this.bub.destroy(); this.heart.destroy(); }
 
   update(dt: number, M: Music, frozen: boolean): void {
     this.age += dt; const c = this.c, playing = M.wind > 0.25, base = c.floor; let dance = 0, bob = 0;
     if (this.st === 'come') { const d = this.slotX - this.x; this.x += Math.sign(d) * Math.min(Math.abs(d), 150 * dt); if (Math.abs(d) < 2) { this.st = this.g ? 'listen' : 'ask'; this.age = 0; } }
     else if (this.st === 'go') { this.x += this.side * (this.happy ? 130 : 170) * dt; }
-    else if (this.st === 'ask') this.setWish('ask');
+    else if (this.st === 'ask') { this.setWish('ask'); if (this.age % 2.6 < dt && this.age > 1) this.hop = 0.45; /* a little bounce: «come, touch me» */ }
     else if (this.st === 'listen' && this.g && !frozen) {
-      const f = suits(this.g, M.bpm, M.stops, M.drum); this.fit += ((playing ? f.fit : 0.4) - this.fit) * (1 - Math.exp(-dt / 0.5));
-      const k = this.fit - 0.6; this.m = clamp(this.m + (playing ? (k > 0 ? k * 0.26 : k * 0.12) : -0.012) * dt * c.speed); this.wish = playing ? f.wish : { kind: 'play' }; this.wishT += dt;
+      const f = suits(this.g, M.bpm, M.stops, M.drum, M.have); this.fit += ((playing ? f.fit : 0.4) - this.fit) * (1 - Math.exp(-dt / 0.5));
+      const k = this.fit - 0.6; this.m = clamp(this.m + (playing ? (k > 0 ? k * 0.26 : k * 0.12 * c.patience) : -0.012) * dt * c.speed); this.wish = playing ? f.wish : { kind: 'play' }; this.wishT += dt;
       if (this.wishT > 0.9) { this.wishT = 0; this.setWish(this.age < 1.2 || (this.fit > 0.84 && playing) ? null : this.wish); }
       if (this.m >= 1) { this.st = 'joy'; this.joyT = 0; this.happy = true; this.setWish('joy'); c.onJoy(this); } else if (this.m <= 0) { c.onBored(this); this.leave(); }
     } else if (this.st === 'joy' && !frozen) { this.joyT += playing ? dt : dt * 0.4; if (this.joyT > 11 / c.speed && !c.ring) this.leave(); }
@@ -51,12 +51,12 @@ export class Listener {
       else if (full) { an = Math.sin((b * Math.PI) / 2) * 7 * dance; up = beat * 3; } else { up = beat * 9 * bob; an += Math.sin((b * Math.PI) / 2 + this.ph) * 3.4 * bob; sy = 1 - (1 - beat) * 0.025 * bob; }
       if (this.hop > 0) up += Math.abs(Math.sin(this.hop * 9)) * 22; q.im.setPosition(this.x + dx * (this.st === 'ring' ? 0.8 : 1), this.y - up + (this.bodies.length > 1 && !i ? -8 : 0)).setAngle(an).setScale(s, s * sy).setFlipX(flip);
     });
-    this.bub.setPosition(clamp(this.x, 62, W - 62), this.headY - 58 + Math.sin(this.age * 2.4) * 3); const hs = this.st === 'listen' && this.shown === '' && playing ? 0.18 + 0.42 * this.m : full ? 0.6 + 0.12 * (1 - beat) : 0; this.heart.setPosition(this.x, this.headY - 30).setScale(lerp(this.heart.scale, hs, 1 - Math.exp(-dt / 0.12))); this.heart.setTexture(T('wish'), full && j === 'tear' ? 'sad' : full && j === 'hum' ? 'note' : 'heart');
+    const fed = this.st === 'listen' && this.m < 0.24 && this.shown !== '' ? clamp((0.24 - this.m) / 0.18) : 0; this.bub.setPosition(clamp(this.x, 62, W - 62) + Math.sin(this.age * 31) * 5 * fed, this.headY - 58 + Math.sin(this.age * 2.4) * 3); if (fed > 0) this.bubIm.setTint(Phaser.Display.Color.GetColor(255, Math.round(255 - 90 * fed), Math.round(255 - 110 * fed))); else if (this.bubIm.isTinted) this.bubIm.clearTint(); const hs = this.st === 'listen' && this.shown === '' && playing ? 0.18 + 0.42 * this.m : full ? 0.6 + 0.12 * (1 - beat) : 0; this.heart.setPosition(this.x, this.headY - 30).setScale(lerp(this.heart.scale, hs, 1 - Math.exp(-dt / 0.12))); this.heart.setTexture(T('wish'), full && j === 'tear' ? 'sad' : full && j === 'hum' ? 'note' : 'heart');
   }
 }
 
 export class Crowd {
-  list: Listener[] = []; ring = 0; floor = 0; frozen = false; speed = 1; onJoy: (l: Listener) => void = () => {}; onBored: (l: Listener) => void = () => {}; onRing: () => void = () => {}; private made = new Set<string>(); private last: string[] = []; private ringA = 0; alpha = 1; came = 0;
+  list: Listener[] = []; ring = 0; floor = 0; frozen = false; speed = 1; onJoy: (l: Listener) => void = () => {}; onBored: (l: Listener) => void = () => {}; onRing: () => void = () => {}; /** how fast a bored listener gives up: gentler on the very first evening */ patience = 1; private made = new Set<string>(); private last: string[] = []; private ringA = 0; alpha = 1; came = 0;
   constructor(readonly scene: Phaser.Scene, readonly F: Fair) {}
   stamp(l: PersonLook): string { const n = `folk.${l.seed}`, key = T(n); if (!this.scene.textures.exists(key)) { this.scene.textures.addCanvas(key, personStamp(this.F.P, l, K, 1)); this.made.add(key); } return key; }
   /** paint everyone who may come, one at a time while the evening is quiet */
@@ -66,7 +66,7 @@ export class Crowd {
     const f = this.free; if (!f.length) return null; const here = this.list.map((l) => l.g?.id), pool = GUESTS.filter((g) => !here.includes(g.id) && !this.last.includes(g.id)), g = id ? guest(id) : pool[Math.floor(Math.random() * pool.length)]; if (!g) return null; this.last = [...this.last, g.id].slice(-8); const l = new Listener(this, g, f[0]); this.list.push(l); this.came++; return l;
   }
   ask(): Listener | null { const f = this.free; if (!f.length) return null; const l = new Listener(this, null, f[0]); this.list.push(l); return l; }
-  at(x: number, y: number): Listener | null { return this.list.find((l) => Math.abs(l.x - x) < 86 && y > l.headY - 130 && y < this.floor) ?? null; }
+  at(x: number, y: number): Listener | null { const near = this.list.filter((l) => l.st !== 'go' && Math.abs(l.x - x) < 86 && y > l.headY - 130 && y < this.floor); return near.find((l) => l.st === 'ask') ?? near.sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0] ?? null; }
   say(l: Listener, t: string, ms = 1700): void { say(this.scene, this.F.P, l.x, l.headY - (l.g === null ? 104 : 10), t, ms, 420, [0, W]); }
   update(dt: number, M: Music, floor: number): void {
     this.floor = floor; for (const l of this.list) l.update(dt, M, this.frozen);
