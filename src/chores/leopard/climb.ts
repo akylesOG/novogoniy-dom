@@ -17,7 +17,7 @@ export class Climber {
   readonly hands: Hand[]; readonly feet: Foot[]; anchor: Hold | null = null; R = 200; pumped = 0;
   /** finger: a hand follows it (world point), or the body is pulled */
   drag = -1; want: Pt = { x: 0, y: 0 }; pull: Pt | null = null; stuck = false; ground = true; frozen = false; /** snow he stands on: the foot of the wall, or a camp */ floor: number;
-  readonly ev: Ev[] = []; private scan = 0; private strikes: Hold[] = []; private nid = 90000;
+  readonly ev: Ev[] = []; private scan = 0; private strikes: Hold[] = []; private nid = 90000; /** how near a glint the axe must land to bite well */ iceCatch = 16;
   constructor(readonly w: Wall, x: number) {
     this.x = x; this.floor = w.ground; this.y = w.ground - 152; const mk = (s: number): Hand => ({ x: x + s * 46, y: this.y + 30, hold: null, from: null, fx: 0, fy: 0, near: null, shake: 0, stretch: 0, axe: false }), ft = (s: number): Foot => ({ x: x + s * 18, y: w.ground, sx: 0, sy: 0, tx: x + s * 18, ty: w.ground, t: 1, good: 1, hold: null }); this.hands = [mk(-1), mk(1)]; this.feet = [ft(-1), ft(1)];
   }
@@ -46,7 +46,7 @@ export class Climber {
     pointOn(k, h.x, h.y, P0); h.x = P0.x; h.y = P0.y; h.hold = k; h.near = null; if (this.mode === 'rope') { this.mode = 'wall'; this.grip = Math.max(this.grip, 0.7); for (const f of this.feet) f.t = 1; } this.ground = false; this.ev.push({ t: 'grip', h: k, i, q: k.q });
   }
   private strike(i: number, glints: { x: number; y: number; r: number }[]): void {
-    const h = this.hands[i]; let q = 0.4, gx = h.x, gy = h.y, b = 1e9; for (const g of glints) { const d = len(g.x - h.x, g.y - h.y); if (d < b) { b = d; if (d < g.r + 16) { q = 0.92; gx = g.x; gy = g.y; } } } if (q > 0.5) { h.x += (gx - h.x) * 0.8; h.y += (gy - h.y) * 0.8; }
+    const h = this.hands[i]; let q = 0.4, gx = h.x, gy = h.y, b = 1e9; for (const g of glints) { const d = len(g.x - h.x, g.y - h.y); if (d < b) { b = d; if (d < g.r + this.iceCatch) { q = 0.92; gx = g.x; gy = g.y; } } } if (q > 0.5) { h.x += (gx - h.x) * 0.8; h.y += (gy - h.y) * 0.8; }
     const k: Hold = { id: this.nid++, kind: 'axe', x: h.x, y: h.y, q, sec: -1, line: -1, load: 0 }; this.w.holds.push(k); this.strikes.push(k); if (this.strikes.length > 9) { const old = this.strikes.shift()!; if (old !== this.hands[0].hold && old !== this.hands[1].hold) { old.gone = true; const at = this.w.holds.indexOf(old); if (at >= 0) this.w.holds.splice(at, 1); } else this.strikes.unshift(old); }
     this.ev.push({ t: 'strike', x: h.x, y: h.y, q }); this.take(i, k);
   }
