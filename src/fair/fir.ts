@@ -38,10 +38,16 @@ export function paintOrnament(c: Ctx, x: number, y: number, r: number, o: { shap
 }
 
 /** `h` = height in px. `dress` 0 = bare, 1 = the full splendour. */
-export function paintFir(P: FairPalette, o: { h: number; seed?: number; dress?: number; snow?: number; slots?: number }): FirStamp {
+export type FirOpts = { h: number; seed?: number; dress?: number; snow?: number; slots?: number };
+export function paintFir(P: FairPalette, o: FirOpts): FirStamp { const g = firSteps(P, o); for (;;) { const s = g.next(); if (s.done) return s.value; } }
+/** draws nowhere but answers like a canvas: a dry run uses the same random numbers, so it yields the same layout */
+const nowhere = (cv: HTMLCanvasElement): Ctx => { const grad = { addColorStop() { /* */ } }, noop = (): void => { /* */ }, st: Record<string | symbol, unknown> = {};
+  return new Proxy(st, { get: (t, p) => (p === 'canvas' ? cv : p in t ? t[p] : typeof p === 'string' && p.startsWith('create') ? () => grad : p === 'getTransform' ? () => new DOMMatrix() : noop), set: (t, p, v) => { t[p] = v; return true; } }) as unknown as Ctx; };
+/** paintFir a few rows per step. `dry`: only the layout (bulbs, slots, star) on a blank canvas of the right size, painted in a few ms */
+export function* firSteps(P: FairPalette, o: FirOpts, dry = false): Generator<void, FirStamp> {
   const h = o.h, r = rnd(o.seed ?? 4), u = h / 900, dress = o.dress ?? 1, spread = 0.285;
   const Q: FairPalette = { ...P, dark: mix(P.dark, 0x03201f, 0.75), needle: mix(P.needle, 0x0f4f3c, 0.7), needleLit: mix(P.needleLit, 0x2f8a56, 0.7) };
-  const pad = Math.round(h * 0.03), [img, c] = canvas(h * 0.68, h + pad * 2), cx = img.width / 2, base = h + pad, top = pad, R0 = h * spread;
+  const pad = Math.round(h * 0.03), [img, c0] = canvas(h * 0.68, h + pad * 2), c = dry ? nowhere(img) : c0, cx = img.width / 2, base = h + pad, top = pad, R0 = h * spread;
   const X = (t: number, k: number) => cx + k * R0 * (0.05 + 0.95 * Math.pow(t, 0.84)), Y = (t: number, k: number) => top + h * (0.05 + t * 0.86) + (1 - k * k) * R0 * 0.24 * t;
   c.lineCap = 'round'; c.lineJoin = 'round';
   c.fillStyle = rgba(P.bark); taper(c, [cx, base, cx, top + h * 0.1], h * 0.05, 2);
@@ -51,10 +57,11 @@ export function paintFir(P: FairPalette, o: { h: number; seed?: number; dress?: 
     const t = i / rows, y = top + h * (0.03 + t * 0.85), R = R0 * (0.05 + 0.95 * Math.pow(t, 0.84)) * (i % 3 ? 0.93 : 1.06), th = (9 + 17 * Math.pow(t, 0.7)) * u, n = Math.round(5 + t * 9);
     const bs = Array.from({ length: n }, (_, k) => { const a = ((k + 0.15 + r() * 0.7) / n) * Math.PI; return [Math.cos(a), Math.sin(a)]; }).sort((a, b) => a[1] - b[1]);
     for (const [q, w] of bs) { const len = R * (0.86 + r() * 0.2), sag = R * (0.2 + 0.1 * t) * (0.8 + r() * 0.4); bough(c, r, Q, cx, y + (r() - 0.5) * th, cx + q * len, y + sag * (0.7 + w * 0.75), th * (0.85 + w * 0.3), o.snow ?? 0.42, q, t); }
+    if (i % 3 === 0) yield;
   }
   c.strokeStyle = rgba(Q.needle); c.lineWidth = 4 * u; c.beginPath(); c.moveTo(cx, top + h * 0.08); c.lineTo(cx, top + 4); c.stroke();
   // night gathers at the edges and up high; light lives inside the tree and on the square below it
-  masked(c, 0, 0, img.width, img.height, (q) => {
+  yield; if (!dry) masked(c, 0, 0, img.width, img.height, (q) => {
     q.globalCompositeOperation = 'multiply'; const m = mix(P.snowShade, 0xffffff, 0.12), g = q.createLinearGradient(0, 0, img.width, 0); g.addColorStop(0.05, rgba(m)); g.addColorStop(0.5, rgba(m, dress ? 0.42 : 0.6)); g.addColorStop(0.95, rgba(m)); q.fillStyle = g; q.fillRect(0, 0, img.width, img.height);
     if (dress > 0) {
       const a = dress * P.warmth, spot = (t: number, k: number, R: number, col: number, z: number, mode: GlobalCompositeOperation) => { const x = X(t, k), y = Y(t, k), e = q.createRadialGradient(x, y, 0, x, y, R); e.addColorStop(0, rgba(col, clamp(z * a))); e.addColorStop(0.5, rgba(col, clamp(z * a * 0.4))); e.addColorStop(1, rgba(col, 0)); q.globalCompositeOperation = mode; q.fillStyle = e; q.fillRect(x - R, y - R, R * 2, R * 2); };
@@ -65,7 +72,7 @@ export function paintFir(P: FairPalette, o: { h: number; seed?: number; dress?: 
   const bulbs: Bulb[] = [], slots: FirStamp['slots'] = [];
   if (dress > 0) {
     // hundreds of tiny lights deep between the boughs
-    for (let i = 0; i < 520 * dress; i++) { const t = Math.pow(r(), 0.62), k = (r() * 2 - 1) * 0.97, b = { x: X(t, k), y: Y(t, k) + (r() - 0.5) * 34 * u, r: (1.1 + r() * 1.3) * u, c: r() < 0.82 ? 0xffc868 : P.bulbs[Math.floor(r() * 8)] }; bulb(c, b.x, b.y, b.r, b.c, 1.1); bulbs.push(b); }
+    for (let i = 0; i < 520 * dress; i++) { const t = Math.pow(r(), 0.62), k = (r() * 2 - 1) * 0.97, b = { x: X(t, k), y: Y(t, k) + (r() - 0.5) * 34 * u, r: (1.1 + r() * 1.3) * u, c: r() < 0.82 ? 0xffc868 : P.bulbs[Math.floor(r() * 8)] }; bulb(c, b.x, b.y, b.r, b.c, 1.1); bulbs.push(b); } yield;
     // garlands winding down
     const tiers = 9;
     for (let i = 0; i < tiers; i++) {
@@ -73,7 +80,7 @@ export function paintFir(P: FairPalette, o: { h: number; seed?: number; dress?: 
       for (let j = 0; j <= 30; j++) { const a = (j / 30) * Math.PI, k = -Math.cos(a), t = clamp(t0 + (j / 30 - 0.5) * 0.055, 0, 1); pts.push([X(t, k * 0.98), Y(t, k) + Math.sin(a * 5 + i) * 5 * u]); }
       c.strokeStyle = 'rgba(255,196,96,0.35)'; c.lineWidth = 5 * u; c.beginPath(); pts.forEach((p) => c.lineTo(p[0], p[1])); c.stroke();
       bulbs.push(...bulbString(c, P, pts, { r: (2.8 + 1.5 * t0) * u, step: (13 + 7 * t0) * u, cols: i % 3 === 1 ? P.bulbs : [0xffd078, 0xffc258, 0xffe0a0], wire: false, halo: 1.15 }));
-    }
+    } yield;
     // glass
     const cols = [0xd8342e, 0xe8a83a, 0x2d8f9e, 0xc23a6a, 0xf0e2d0, 0x7a4ab0, 0xd8342e, 0x3a9a5a], pats = ['plain', 'stripes', 'dots', 'plain', 'zigzag', 'snow'] as const;
     let placed: [number, number, number][] = [];
