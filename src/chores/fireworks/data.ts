@@ -86,7 +86,9 @@ export const WISHES: Wish[] = [
 export const wishScore = (w: Wish, l: Look): number => { let a = 0, b = 0; for (const [q, v] of w.like(l)) { a += q * clamp(v); b += q; } return a / b; };
 /** what any pyrotechnician looks at: enough pellets, some order, something that happens on the way */
 export const craft = (l: Look): number => clamp(0.2 + 0.32 * up(l.n, 60) + 0.26 * (l.f === 'puff' ? 0 : l.f === 'scribble' ? 0.35 : 0.7 + 0.3 * l.conf) + 0.12 * up(l.cols, 2) + 0.16 * up(l.kind.filter((v) => v > 0.08).length - 1 + l.coated * 4 + l.sep, 1));
-export const quality = (l: Look, w: Wish | null): number => (l.n < 6 ? 0.1 : w ? 0.3 * craft(l) + 0.7 * wishScore(w, l) : craft(l));
+/** a wish counts fully only for a shell with some care in it: a hurried handful of the right pellets is two stars, not three */
+export const quality = (l: Look, w: Wish | null): number => (l.n < 6 ? 0.1 : w ? wished(l, wishScore(w, l)) : craft(l));
+const wished = (l: Look, v: number): number => { const q = 0.45 * craft(l) + 0.55 * v * (0.8 + 0.2 * up(l.n, 40)); return v < 0.5 ? Math.min(q, 0.47) : q; };
 export const starsOf = (q: number): 1 | 2 | 3 => (q >= 0.76 ? 3 : q >= 0.48 ? 2 : 1);
 export function wishers(s: Save, seed: number, force?: string): Wish[] {
   let x = (seed * 9301 + 49297) % 233280; const rnd = (): number => (x = (x * 9301 + 49297) % 233280) / 233280; for (let i = 0; i < 5; i++) rnd();
