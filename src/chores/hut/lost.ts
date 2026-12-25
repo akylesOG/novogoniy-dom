@@ -1,0 +1,44 @@
+import Phaser from 'phaser';
+import { LOOK_TEX } from '../../core/look';
+import { quality } from '../../core/quality';
+import { H, W } from '../../core/style';
+import type { Id } from './data';
+import { Doll } from './doll';
+import { say } from './sound';
+import { Talk, TRAIL, type World } from './world';
+
+type Img = Phaser.GameObjects.Image;
+interface Walker { doll: Doll; box: Phaser.GameObjects.Container; glow: Img; lamp: Img; at: number; seen: number; call: number; home: boolean; shine: number }
+/**
+ * The way up in the blizzard. The hut's lamp throws a beam where the finger points; whoever stands in it sees the path and walks.
+ * Nobody to be seen? The bell: they lift their lanterns and shout. Nobody can fall, nobody freezes, there is no clock.
+ */
+export class Lost {
+  private readonly ws: Walker[] = []; private readonly beam: Img; private readonly snow: Phaser.GameObjects.Particles.ParticleEmitter; private readonly spot: Img; private readonly shade: Img; private readonly bell: Img; private a = Math.PI / 2; private ta = Math.PI / 2; private len = 700; private tl = 700; private t = 0; private state: 'in' | 'play' | 'out' = 'in'; private readonly talk: Talk; private stepT = 0; private readonly segs: number[] = [0]; private down = false; private quiet = 0; private readonly ox = 381; private readonly oy = H * 1.03;
+  constructor(readonly s: Phaser.Scene, readonly w: World, who: Id[], readonly env: { tt: (k: string) => string; hint: (t: string) => void; fast: boolean }, readonly done: () => void, private readonly half = 0.165) {
+    for (let i = 2; i < TRAIL.length; i += 2) this.segs.push(this.segs[this.segs.length - 1] + Math.hypot(TRAIL[i] - TRAIL[i - 2], (TRAIL[i + 1] - TRAIL[i - 1]) * H));
+    this.shade = s.add.image(0, H, 'px').setOrigin(0).setDisplaySize(W, H).setTint(0x050a26).setAlpha(0.58).setDepth(700); this.beam = s.add.image(this.ox, this.oy, w.M.key('beam')).setOrigin(0, 0.5).setDepth(705).setBlendMode(Phaser.BlendModes.ADD); this.spot = s.add.image(0, 0, LOOK_TEX.bloom).setTint(0xffc878).setBlendMode(Phaser.BlendModes.ADD).setDepth(706).setAlpha(0.62);
+    this.snow = s.add.particles(0, H, LOOK_TEX.streak, { x: { min: -60, max: W + 320 }, y: -40, speedX: { min: -520, max: -300 }, speedY: { min: 620, max: 980 }, rotate: 28, scaleX: { min: 0.25, max: 0.7 }, scaleY: { min: 0.6, max: 1.8 }, alpha: { min: 0.25, max: 0.7 }, lifespan: 2600, frequency: quality.level === 2 ? 60 : 16, tint: 0xdfeaff } as Phaser.Types.GameObjects.Particles.ParticleEmitterConfig).setDepth(708);
+    who.forEach((id, i) => { const doll = new Doll(s, w.M, id), glow = s.add.image(0, 0, LOOK_TEX.bloom).setTint(0xffa040).setBlendMode(Phaser.BlendModes.ADD).setDepth(711), lamp = s.add.image(0, 0, 'dot').setTint(0xffe8a0).setDepth(712).setScale(0.5); doll.set('stand', 0, 0); doll.caked = 1; const box = s.add.container(0, 0, [doll.box]).setDepth(710).setScale(0.62).setBlendMode(Phaser.BlendModes.NORMAL); this.ws.push({ doll, box, glow, lamp, at: this.segs[this.segs.length - 1] * (i ? 0.3 : 0.12), seen: 0, call: 2.4, home: false, shine: 0 }); });
+    this.bell = s.add.image(W - 86, H + H - 150, w.M.key('bellrope')).setOrigin(0.5, 0.05).setScale(0.72).setDepth(1400); this.talk = new Talk(s, 1500); const c = s.cameras.main; s.tweens.add({ targets: c, scrollY: H, duration: env.fast ? 300 : 1100, ease: 'Sine.easeInOut', onComplete: () => { this.state = 'play'; env.hint(env.tt('h.beam')); this.ring(true); } });
+    s.input.on('pointerdown', this.press, this); s.input.on('pointermove', this.aim, this); s.input.on('pointerup', this.free, this); w.storm = 0.9; if (s.input.activePointer.isDown) this.down = true;
+  }
+  private pos(d: number): [number, number, number] { let i = 1; while (i < this.segs.length - 1 && this.segs[i] < d) i++; const k = Phaser.Math.Clamp((d - this.segs[i - 1]) / (this.segs[i] - this.segs[i - 1]), 0, 1), a = (i - 1) * 2; return [TRAIL[a] + (TRAIL[a + 2] - TRAIL[a]) * k, H + H * (TRAIL[a + 1] + (TRAIL[a + 3] - TRAIL[a + 1]) * k) + 22, TRAIL[a + 2] - TRAIL[a]]; }
+  private press(p: Phaser.Input.Pointer): void { if (this.state !== 'play') return; if (Math.hypot(p.worldX - this.bell.x, p.worldY - this.bell.y - 44) < 82) { this.ring(); return; } this.down = true; this.aim(p); }
+  private free(): void { this.down = false; }
+  private aim(p: Phaser.Input.Pointer): void { if (!this.down || this.state !== 'play') return; const x = p.worldX - this.ox, y = Math.max(40, p.worldY - 46 - this.oy); this.ta = Math.atan2(y, x); this.tl = Phaser.Math.Clamp(Math.hypot(x, y), 120, H * 1.1); }
+  private ring(soft = false): void { say('bigbell', soft ? 0.4 : 0.8); try { navigator.vibrate?.(16); } catch { /* no */ } this.s.tweens.killTweensOf(this.bell); this.bell.setAngle(26); this.s.tweens.add({ targets: this.bell, angle: 0, duration: 1300, ease: 'Elastic.easeOut' }); const r = this.s.add.image(this.ox, this.oy, this.w.M.key('pad')).setTint(0xffe0a0).setDepth(708).setScale(0.4, 1).setAlpha(0.6); this.s.tweens.add({ targets: r, scaleX: 11, scaleY: 27, alpha: 0, duration: 1500, onComplete: () => r.destroy() }); let n = 0; for (const q of this.ws) if (!q.home) { this.s.time.delayedCall(500 + n * 620, () => { if (this.state !== 'play') return; q.call = 2.6; q.doll.joy = 1.4; say('ahoy', 0.6, q.doll.id === 'dog' ? 1.6 : 1 + n * 0.2); this.talk.say(this.env.tt(n % 2 ? 'x.lost2' : 'x.lost'), () => [q.box.x, q.box.y - 74 - H], { ms: 900 }); }); n++; } this.quiet = 0; }
+  update(dt: number): void {
+    this.t += dt; const { s } = this, c = s.cameras.main; this.talk.update(dt); this.a += (this.ta - this.a) * Math.min(1, dt * 9); this.len += (this.tl - this.len) * Math.min(1, dt * 9); const wind = this.w.M.wind, a = this.a + wind * 0.02 + Math.sin(this.t * 1.7) * 0.008, half = this.half, L = this.len + 150;
+    const bx = this.ox + Math.cos(a) * this.len, by = this.oy + Math.sin(a) * this.len; this.beam.setRotation(a).setScale((L + 60) / 256, ((L + 60) * Math.tan(half) * 2) / 124).setAlpha(0.9 + 0.1 * Math.sin(this.t * 11)); const R = 170 + this.len * half * 1.4; this.spot.setPosition(bx, by).setDisplaySize(R * 2, R * 1.7);
+    let left = 0, moving = false; for (const q of this.ws) {
+      const [x, y, dx] = this.pos(q.at), end = this.segs[this.segs.length - 1]; if (q.home) { q.doll.update(dt); continue; } left++; const da = Math.abs(Phaser.Math.Angle.Wrap(Math.atan2(y - 30 - this.oy, x - this.ox) - a)), dist = Math.hypot(x - this.ox, y - 30 - this.oy), lit = this.state === 'play' && (Math.hypot(x - bx, y - 30 - by) < R * 0.62 || (da < half * 1.05 && dist < L)); q.shine += ((lit ? 1 : 0) - q.shine) * Math.min(1, dt * 5); q.call = Math.max(0, q.call - dt); if (lit) { q.at += dt * (this.env.fast ? 700 : 150) * (0.75 + 0.25 * Math.sin(this.t * 6)); moving = true; if (q.seen === 0) { q.doll.joy = 0.6; say('good', 0.35, 1.3); } q.seen = 1; } else { q.seen = Math.max(0, q.seen - dt); } q.doll.walkIn = lit; q.doll.mood = lit ? 'happy' : 'cold'; q.doll.shiver = lit ? 0 : 0.7; q.doll.blue = lit ? 0.1 : 0.6;
+      q.box.setPosition(x, y).setAlpha(0.16 + 0.84 * Math.max(q.shine, Math.min(1, q.call))).setScale(0.62 * (dx < 0 ? -1 : 1), 0.62); const g = Math.max(q.shine, Math.min(1, q.call), 0.1 + 0.08 * Math.sin(this.t * 2 + x)); q.lamp.setPosition(x + (dx < 0 ? -22 : 22), y - 22).setAlpha(0.35 + g * 0.65); q.glow.setPosition(q.lamp.x, q.lamp.y).setDisplaySize(60 + g * 210, 60 + g * 210).setAlpha(0.3 + g * 0.5); q.doll.update(dt);
+      if (q.at >= end) { q.home = true; q.box.setVisible(false); q.glow.setVisible(false); q.lamp.setVisible(false); say('good', 0.6); } }
+    if (moving) { this.quiet = 0; this.stepT -= dt; if (this.stepT < 0) { this.stepT = 0.3; say('snow', 0.4, 0.7); } } else if (this.state === 'play') { this.quiet += dt; if (this.quiet > 5) { this.quiet = -4; this.env.hint(this.env.tt('h.ring')); s.tweens.add({ targets: this.bell, scale: 0.86, duration: 240, yoyo: true, repeat: 2 }); } }
+    this.shade.setAlpha(0.58 + Math.sin(this.t * 0.8) * 0.04); if (!left && this.state === 'play') { this.state = 'out'; this.off(); this.env.hint(''); s.tweens.add({ targets: c, scrollY: 0, duration: this.env.fast ? 300 : 1000, ease: 'Sine.easeInOut', onComplete: () => { this.destroy(); this.done(); } }); }
+  }
+  private off(): void { this.s.input.off('pointerdown', this.press, this); this.s.input.off('pointermove', this.aim, this); this.s.input.off('pointerup', this.free, this); }
+  destroy(): void { this.off(); this.talk.clear(); for (const q of this.ws) { q.box.destroy(); q.glow.destroy(); q.lamp.destroy(); } this.beam.destroy(); this.snow.destroy(); this.spot.destroy(); this.shade.destroy(); this.bell.destroy(); }
+  get info(): object { return { state: this.state, bell: [this.bell.x, this.bell.y + 44 - H], ws: this.ws.filter((q) => !q.home).map((q) => [q.box.x, q.box.y - 30 - H]) }; }
+}
