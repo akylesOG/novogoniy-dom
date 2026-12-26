@@ -27,11 +27,16 @@ export interface Out { popped: number | null; full: number; swell: number }
 export class Glass {
   q = new Float32Array(N); dz = new Float32Array(N); T = new Float32Array(N); m = new Float32Array(N); wall = new Float32Array(N); rib = new Float32Array(N); kx = new Float32Array(N); ky = new Float32Array(N); ox = new Float32Array(N); oy = new Float32Array(N); s = new Float32Array(N); /** where cold steel has bitten: the waist stays until the flame melts it again */ set = new Float32Array(N);
   theta = 0; omega = 0; L = 0; pinched = 0; ribs = { n: 0, tw: 0, dia: 0 }; private a = new Float32Array(N); private b = new Float32Array(N);
-  constructor(size = 1) {
+  /** rich = how much glass there is behind the same size: more of it blows bigger before it gets thin */
+  constructor(size = 1.15, rich = 1.7) {
     const L = 118 * size, R = 47 * size;
-    for (let i = 0; i < N; i++) { const t = (i + 0.5) / N; this.dz[i] = L / N; this.q[i] = Math.max(PIPE * PIPE * (1 - t), R * R * (1 - ((t - 0.55) / 0.47) ** 2)); this.T[i] = 0.55 + 0.5 * smooth(0, 0.3, t); this.m[i] = Math.sqrt(this.q[i]) * this.dz[i] + 40; }
+    for (let i = 0; i < N; i++) { const t = (i + 0.5) / N; this.dz[i] = L / N; this.q[i] = Math.max(PIPE * PIPE * (1 - t), R * R * (1 - ((t - 0.55) / 0.47) ** 2)); this.T[i] = 0.55 + 0.5 * smooth(0, 0.3, t); this.m[i] = (Math.sqrt(this.q[i]) * this.dz[i] + 40) * rich; }
     this.measure();
   }
+  /** one more dip into the furnace: a new hot coat over whatever is on the pipe */
+  gather(): void { let M = 0; for (const v of this.m) M += v; for (let i = 0; i < N; i++) { const t = smooth(0, 0.2, (i + 0.5) / N); this.m[i] += (M / N) * 0.6 * t; this.q[i] *= 1 + 0.3 * t; this.dz[i] *= 1 + 0.1 * t; this.T[i] = Math.max(this.T[i], 0.55 + 0.4 * t); } this.measure(); }
+  /** pressed glass sets: wood takes the heat out, and the shape stays until the flame melts it again */
+  chill(): void { for (let i = 0; i < N; i++) { this.T[i] = Math.min(this.T[i], 0.4); this.set[i] = 1; } }
   /** positions, walls, the bent axis */
   measure(): void {
     let s = 0, ax = 0, ay = 0, x = 0, y = 0;
@@ -76,13 +81,14 @@ export class Glass {
     // … and pulls a long hot body short, slowly
     if (!c.pull && !c.mould) { const R = this.maxR, long = this.L - R * 2.4, short = this.L - R * 1.95, e = (long > 0 ? Math.min(0.6, long / this.L) * 0.1 : short < 0 && sp < 8 ? Math.max(-0.5, short / this.L) * 1.5 : 0) * dt; for (let i = 3; i < N; i++) { dz[i] *= 1 - e * f(i); q[i] *= 1 + e * f(i); } }
     // wooden mould: the walls stop it, and the pattern goes in where glass touches wood
-    if (c.mould) { const M = c.mould; let fill = 0, n = 0; this.measure(); const over = this.L > M.len ? M.len / this.L : 1; for (let i = 0; i < N; i++) { dz[i] *= over; const t = clamp((this.s[i] * over) / M.len), r = M.r(t), lim = r * r; if (T[i] < 0.62) T[i] += dt * 0.5; if (q[i] >= lim * 0.93) { q[i] = Math.min(q[i], lim); this.rib[i] = Math.min(1, this.rib[i] + dt * 1.6); fill++; } n++; } this.ribs = { n: M.n, tw: M.tw, dia: M.dia }; out.full = (fill / n) * Math.min(1, this.L / M.len + 0.02); }
+    if (c.mould) { const M = c.mould; let fill = 0, n = 0; this.measure(); const over = this.L > M.len ? M.len / this.L : 1; for (let i = 0; i < N; i++) { dz[i] *= over; const t = clamp((this.s[i] * over) / M.len), r = M.r(t), lim = r * r; if (T[i] < 0.62) T[i] += dt * 0.5; if (q[i] < lim) q[i] += (lim - q[i]) * Math.min(1, c.breath * fluid(T[i]) * clamp(this.L / M.len - 0.5) * 6 * dt); /* breath presses glass into the corners */ if (q[i] >= lim * 0.93) { q[i] = Math.min(q[i], lim); this.rib[i] = Math.min(1, this.rib[i] + dt * 1.6); fill++; } n++; } this.ribs = { n: M.n, tw: M.tw, dia: M.dia }; out.full = (fill / n) * Math.min(1, this.L / M.len + 0.02); }
     else for (let i = 0; i < N; i++) if (this.rib[i] > 0) this.rib[i] = Math.max(0, this.rib[i] - dt * 0.22 * Math.max(0, fluid(T[i]) - 0.35));
     // gravity bends the soft axis; turning straightens it
     this.measure(); const gx = -Math.cos(this.theta), gy = Math.sin(this.theta); let M0 = 0, M1 = 0, Mt = 0; for (let i = 0; i < N; i++) Mt += m[i];
     for (let i = N - 1; i > 0; i--) { M0 += m[i]; M1 += m[i] * this.s[i]; const lever = (M1 / M0 - this.s[i]) * (M0 / Mt), k = f(i) * dt, st = (0.12 + Math.min(1.9, sp * 0.42)) * k; if (c.mould) { this.kx[i] *= 1 - dt * 3; this.ky[i] *= 1 - dt * 3; continue; } this.kx[i] += gx * lever * k * 2.1e-5 * 1.5 - this.kx[i] * st; this.ky[i] += gy * lever * k * 2.1e-5 * 1.5 - this.ky[i] * st; const h = Math.hypot(this.kx[i], this.ky[i]); if (h > 0.0045) { this.kx[i] *= 0.0045 / h; this.ky[i] *= 0.0045 / h; } }
     this.measure();
-    for (let i = 4; i < N - 1; i++) if (wall[i] < 0.13 && T[i] > 0.42 && c.breath > 0.2) { out.popped = this.s[i]; break; }
+    for (let i = 4; i < N - 1; i++) if (!c.mould && wall[i] < 0.13 && T[i] > 0.42 && c.breath > 0.2) { out.popped = this.s[i]; break; }
+    if (!c.mould && out.popped === null && c.breath > 0.1 && this.maxR > 212) { let k = 0; for (let i = 1; i < N; i++) if (q[i] > q[k]) k = i; out.popped = this.s[k]; } // nothing is endless: greed goes bang
     return out;
   }
 }
