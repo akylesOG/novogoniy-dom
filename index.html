@@ -56,6 +56,11 @@
       #game canvas { touch-action: none; display: block; -webkit-touch-callout: none; }
       #safe-probe { position: fixed; visibility: hidden; pointer-events: none;
         padding: var(--sat) var(--sar) var(--sab) var(--sal); }
+      /* «Загружаю новое…» / «Есть новое! Нажми» (src/pwa.ts): title screen and village map only */
+      #ny-update { position: fixed; left: 50%; bottom: calc(var(--sab) + 10px); white-space: nowrap; transform: translateX(-50%); z-index: 11; display: none;
+        box-sizing: border-box; max-width: 92vw; min-height: 46px; padding: 10px 20px; border: 0; border-radius: 24px; text-align: center;
+        background: rgba(27,36,64,0.88); color: #f4f7fb; font: 700 16px Nunito, system-ui, sans-serif; pointer-events: none; }
+      #ny-update.ready { background: #ffd27a; color: #4a2c12; pointer-events: auto; box-shadow: 0 4px 18px rgba(20,16,50,0.35); }
       /* Shown from the first paint until the game canvas covers it (the JS bundle can take a few seconds on 4G). */
       #boot-dot { position: fixed; left: 50%; top: 50%; width: 20px; height: 20px; margin: -10px 0 0 -10px;
         border-radius: 50%; background: #f4f7fb; opacity: 0.5; animation: boot-pulse 1s ease-in-out infinite alternate; }

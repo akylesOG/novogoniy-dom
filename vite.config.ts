@@ -56,7 +56,16 @@ export default defineConfig({
     rolldownOptions: {
       output: {
         // Phaser in its own long-lived chunk: a game-code deploy doesn't re-download the engine.
-        codeSplitting: { groups: [{ name: 'phaser', test: /node_modules[\\/]phaser[\\/]/ }] },
+        // One file per chore: an update interrupted on a weak connection goes on from the files it already has
+        // (a single 4 MB file started over every time, so some phones stayed on an old version).
+        codeSplitting: {
+          groups: [
+            { name: 'phaser', test: /node_modules[\\/]phaser[\\/]/ },
+            { name: (id: string) => { const m = /src[\\/]chores[\\/](\w+)[\\/]/.exec(id); return m ? `game-${m[1]}` : null; }, includeDependenciesRecursively: false },
+          ],
+        },
+        // chores ↔ registry import each other: keep the modules' own order across the files.
+        strictExecutionOrder: true,
       },
     },
   },
